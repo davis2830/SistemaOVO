@@ -155,8 +155,21 @@ def confirm_order(order, user=None):
             remaining_need -= take
 
         if remaining_need > 0:
+            product = item.product
+            base_label = product.unit_base_name or "Unidad"
+            requested_label = product.get_unit_label(item.display_unit)
+            try:
+                missing_in_unit = product.convert_from_base_units(
+                    remaining_need, item.display_unit,
+                ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            except ValueError:
+                missing_in_unit = remaining_need
+            available_base = item.qty_base_units - remaining_need
             raise InsufficientStock(
-                f"Stock insuficiente para {item.product.code}: faltan {remaining_need} unidades base."
+                f"Stock insuficiente para {product.code} \u2014 {product.name}: "
+                f"faltan {missing_in_unit} {requested_label} "
+                f"({remaining_need} de {item.qty_base_units} {base_label} solicitadas; "
+                f"disponibles {available_base} {base_label})."
             )
 
         # Keep item.batch as a backward-compatible hint pointing to the first

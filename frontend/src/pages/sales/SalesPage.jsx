@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import PageHeader from '../../components/common/PageHeader';
 import SearchBar from '../../components/common/SearchBar';
 import DataTable from '../../components/common/DataTable';
@@ -7,6 +7,7 @@ import StatusBadge from '../../components/common/StatusBadge';
 import { Input, Select, Alert } from '../../components/common/FormField';
 import useCrud from '../../hooks/useCrud';
 import { salesOrdersAPI, clientsAPI, warehousesAPI, productsAPI, deliveryRoutesAPI } from '../../api/endpoints';
+import { getEnabledUnits, getUnitLabel, DEFAULT_UNIT } from '../../utils/productUnits';
 
 const COLUMNS = [
   { field: 'order_number', headerName: '# Pedido', width: 140 },
@@ -18,9 +19,9 @@ const COLUMNS = [
   { field: 'order_date', headerName: 'Fecha' },
 ];
 
-const UNITS = ['UNIDAD', 'CARTON', 'CAJA'];
 const PAYMENT_TYPES = ['CONTADO', 'CREDITO'];
-const EMPTY_ITEM = { product: '', display_unit: 'UNIDAD', display_qty: '', unit_price: '', discount_pct: '0' };
+const EMPTY_ITEM = { product: '', display_unit: DEFAULT_UNIT, display_qty: '', unit_price: '', discount_pct: '0' };
+const Q = (n) => `Q ${Number(n || 0).toFixed(2)}`;
 
 const TRANSITIONS = {
   DRAFT: [{ action: 'confirm', label: 'Confirmar', color: 'primary' }, { action: 'cancel', label: 'Anular', color: 'error' }],
@@ -60,13 +61,37 @@ export default function SalesPage() {
     setOrderModal(true);
   };
 
+  const productById = useMemo(
+    () => Object.fromEntries(products.rows.map((p) => [p.id, p])),
+    [products.rows],
+  );
+
   const addItem = () => setOrderItems([...orderItems, { ...EMPTY_ITEM }]);
   const removeItem = (i) => setOrderItems(orderItems.filter((_, idx) => idx !== i));
   const updateItem = (i, field, value) => {
     const items = [...orderItems];
     items[i] = { ...items[i], [field]: value };
+    if (field === 'product') {
+      const next = productById[value];
+      const enabled = getEnabledUnits(next);
+      const currentUnit = items[i].display_unit;
+      const stillValid = enabled.some((u) => u.code === currentUnit);
+      items[i].display_unit = stillValid ? currentUnit : DEFAULT_UNIT;
+    }
     setOrderItems(items);
   };
+
+  const lineSubtotal = (item) => {
+    const qty = parseFloat(item.display_qty) || 0;
+    const price = parseFloat(item.unit_price) || 0;
+    const disc = parseFloat(item.discount_pct) || 0;
+    const gross = qty * price;
+    return Math.max(gross - (gross * disc) / 100, 0);
+  };
+
+  const itemsSubtotal = orderItems.reduce((acc, it) => acc + lineSubtotal(it), 0);
+  const orderDiscount = parseFloat(orderForm.discount) || 0;
+  const orderTotal = Math.max(itemsSubtotal - orderDiscount, 0);
 
   const submitOrder = async () => {
     setError('');
@@ -208,13 +233,19 @@ export default function SalesPage() {
                       <select className="w-full px-2 py-1.5 border border-gray-200 rounded-lg text-sm focus:outline-none focus:border-yolk"
                         value={item.product} onChange={(e) => updateItem(i, 'product', e.target.value)}>
                         <option value="">— Producto —</option>
-                        {products.rows.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                        {products.rows.map((p) => (
+                          <option key={p.id} value={p.id}>{p.code} — {p.name}</option>
+                        ))}
                       </select>
                     </td>
                     <td className="px-3 py-2">
-                      <select className="w-full px-2 py-1.5 border border-gray-200 rounded-lg text-sm focus:outline-none focus:border-yolk"
-                        value={item.display_unit} onChange={(e) => updateItem(i, 'display_unit', e.target.value)}>
-                        {UNITS.map((u) => <option key={u} value={u}>{u}</option>)}
+                      <select className="w-full px-2 py-1.5 border border-gray-200 rounded-lg text-sm focus:outline-none focus:border-yolk disabled:bg-gray-50 disabled:text-gray-400"
+                        value={item.display_unit} onChange={(e) => updateItem(i, 'display_unit', e.target.value)}
+                        disabled={!item.product}>
+                        {(getEnabledUnits(productById[item.product]).length
+                          ? getEnabledUnits(productById[item.product])
+                          : [{ code: DEFAULT_UNIT, label: 'Unidad' }]
+                        ).map((u) => <option key={u.code} value={u.code}>{u.label}</option>)}
                       </select>
                     </td>
                     <td className="px-3 py-2">
@@ -230,18 +261,34 @@ export default function SalesPage() {
                         value={item.discount_pct} onChange={(e) => updateItem(i, 'discount_pct', e.target.value)} placeholder="0" />
                     </td>
                     <td className="px-3 py-2">
-                      {orderItems.length > 1 && (
-                        <button onClick={() => removeItem(i)} className="text-red-400 hover:text-red-600 p-1">
-                          <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                          </svg>
-                        </button>
-                      )}
+                      <button onClick={() => removeItem(i)} className="text-red-400 hover:text-red-600 p-1"
+                        disabled={orderItems.length === 1}>
+                        <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                        </svg>
+                      </button>
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
+          </div>
+
+          <div className="flex justify-end pt-2">
+            <div className="text-sm w-64 space-y-1">
+              <div className="flex justify-between text-gray-500">
+                <span>Subtotal líneas</span>
+                <span>{Q(itemsSubtotal)}</span>
+              </div>
+              <div className="flex justify-between text-gray-500">
+                <span>Descuento pedido</span>
+                <span>- {Q(orderDiscount)}</span>
+              </div>
+              <div className="flex justify-between font-semibold text-charcoal border-t border-gray-200 pt-1">
+                <span>Total estimado</span>
+                <span>{Q(orderTotal)}</span>
+              </div>
+            </div>
           </div>
         </div>
       </FormModal>
@@ -265,19 +312,37 @@ export default function SalesPage() {
                     <th className="text-left px-3 py-2 text-xs font-semibold text-gray-500">Producto</th>
                     <th className="text-left px-3 py-2 text-xs font-semibold text-gray-500">Cantidad</th>
                     <th className="text-left px-3 py-2 text-xs font-semibold text-gray-500">Precio Unit.</th>
-                    <th className="text-left px-3 py-2 text-xs font-semibold text-gray-500">Subtotal</th>
+                    <th className="text-right px-3 py-2 text-xs font-semibold text-gray-500">Subtotal</th>
                   </tr></thead>
                   <tbody>
-                    {detailOrder.items.map((it, i) => (
-                      <tr key={i} className="border-t border-gray-100">
-                        <td className="px-3 py-2">{it.product_name || it.product}</td>
-                        <td className="px-3 py-2">{it.display_qty} {it.display_unit}</td>
-                        <td className="px-3 py-2">Q {Number(it.unit_price).toFixed(2)}</td>
-                        <td className="px-3 py-2">Q {Number(it.line_total).toFixed(2)}</td>
-                      </tr>
-                    ))}
+                    {detailOrder.items.map((it, i) => {
+                      const product = productById[it.product];
+                      const unitLabel = getUnitLabel(product, it.display_unit);
+                      return (
+                        <tr key={i} className="border-t border-gray-100">
+                          <td className="px-3 py-2">{it.product_name || it.product}</td>
+                          <td className="px-3 py-2">
+                            {Number(it.display_qty || 0)} {unitLabel}
+                            {it.qty_base_units && it.display_unit !== 'UNIDAD' && product && (
+                              <span className="text-xs text-gray-400 ml-1">
+                                ({Number(it.qty_base_units)} {product.unit_base_name || 'Unidad'})
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-3 py-2">{Q(it.unit_price)}</td>
+                          <td className="px-3 py-2 text-right">{Q(it.subtotal)}</td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
+                <div className="px-3 py-2 bg-eggshell border-t border-gray-100 text-sm text-right space-y-0.5">
+                  <div className="text-gray-500">Subtotal: {Q(detailOrder.subtotal)}</div>
+                  {Number(detailOrder.discount || 0) > 0 && (
+                    <div className="text-gray-500">Descuento: - {Q(detailOrder.discount)}</div>
+                  )}
+                  <div className="font-semibold text-charcoal">Total: {Q(detailOrder.total)}</div>
+                </div>
               </div>
             )}
           </div>
