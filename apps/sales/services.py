@@ -106,11 +106,12 @@ def confirm_order(order, user=None):
     """
     Confirm a DRAFT order:
     1. Validate stock availability (FIFO batch assignment)
-    2. Reserve stock (deduct from batches)
-    3. If CREDITO, validate credit limit and charge
-    4. Transition to CONFIRMED
+    2. Reserve stock (deduct from batches), recording one
+       SalesOrderItemBatch row per (item, batch) tuple consumed.
+    3. If CREDITO, validate credit limit and charge.
+    4. Transition to CONFIRMED.
     """
-    from .models import SalesOrder
+    from .models import SalesOrder, SalesOrderItemBatch
 
     if not order.can_transition_to("CONFIRMED"):
         raise BusinessLogicError(f"No se puede confirmar un pedido en estado {order.get_status_display()}.")
@@ -121,50 +122,56 @@ def confirm_order(order, user=None):
     for item in items:
         available = (
             InventoryBatch.objects
+            .select_for_update()
             .filter(
                 warehouse=locked_order.warehouse,
                 product=item.product,
                 status="ACTIVE",
                 is_deleted=False,
+                qty_remaining__gt=0,
             )
-            .order_by("entry_date")
+            .order_by("entry_date", "batch_number")
         )
 
         remaining_need = item.qty_base_units
-        assigned_batch = None
+        first_batch = None
 
         for batch in available:
             if remaining_need <= 0:
                 break
-            if batch.qty_remaining >= remaining_need:
-                InventoryService.record_exit(
-                    batch=batch,
-                    quantity=remaining_need,
-                    reference_type="SALE",
-                    reference_id=locked_order.pk,
-                    notes=f"Pedido {locked_order.order_number}",
-                    user=user,
-                )
-                assigned_batch = batch
-                remaining_need = Decimal("0")
-            else:
-                remaining_need -= batch.qty_remaining
-                InventoryService.record_exit(
-                    batch=batch,
-                    quantity=batch.qty_remaining,
-                    reference_type="SALE",
-                    reference_id=locked_order.pk,
-                    notes=f"Pedido {locked_order.order_number} (parcial)",
-                    user=user,
-                )
-                assigned_batch = batch
+            take = remaining_need if batch.qty_remaining >= remaining_need else batch.qty_remaining
+            partial = batch.qty_remaining < remaining_need
+            movement = InventoryService.record_exit(
+                batch=batch,
+                quantity=take,
+                reference_type="SALE",
+                reference_id=locked_order.pk,
+                notes=(
+                    f"Pedido {locked_order.order_number} (parcial)"
+                    if partial else f"Pedido {locked_order.order_number}"
+                ),
+                user=user,
+            )
+            SalesOrderItemBatch.objects.create(
+                item=item,
+                batch=batch,
+                qty_base_units=take,
+                exit_movement=movement,
+                created_by=user,
+                updated_by=user,
+            )
+            if first_batch is None:
+                first_batch = batch
+            remaining_need -= take
 
         if remaining_need > 0:
             raise InsufficientStock(
                 f"Stock insuficiente para {item.product.code}: faltan {remaining_need} unidades base."
             )
 
-        item.batch = assigned_batch
+        # Keep item.batch as a backward-compatible hint pointing to the first
+        # batch consumed. Source of truth is item.batch_allocations.
+        item.batch = first_batch
         item.save(update_fields=["batch", "updated_at"])
 
     if locked_order.payment_type == "CREDITO":
@@ -195,9 +202,14 @@ def confirm_order(order, user=None):
 def cancel_order(order, notes="", user=None):
     """
     Cancel an order:
-    - If CONFIRMED/DISPATCHED: return stock to batches, reverse credit charge if applicable
-    - DRAFT: just cancel
+    - DRAFT: just mark as CANCELLED.
+    - CONFIRMED/DISPATCHED: return stock to each batch using the exact
+      quantities recorded in SalesOrderItemBatch (no inventory corruption
+      from multi-batch consumption), and reverse the original credit
+      CHARGE transaction (linked via `reverses=`) instead of issuing an
+      arbitrary adjustment that wasn't tied to anything.
     """
+    from apps.credits.models import CreditTransaction
     from .models import SalesOrder
 
     if not order.can_transition_to("CANCELLED"):
@@ -206,31 +218,62 @@ def cancel_order(order, notes="", user=None):
     locked_order = SalesOrder.objects.select_for_update().get(pk=order.pk)
 
     if locked_order.status in ("CONFIRMED", "DISPATCHED"):
-        items = locked_order.items.select_related("batch").all()
+        items = (
+            locked_order.items
+            .prefetch_related("batch_allocations__batch")
+            .all()
+        )
         for item in items:
-            if item.batch:
-                InventoryService.record_entry(
-                    batch=item.batch,
-                    quantity=item.qty_base_units,
+            allocations = list(item.batch_allocations.filter(return_movement__isnull=True))
+            if not allocations:
+                # Legacy single-batch fallback (orders confirmed before the
+                # multi-batch refactor only have item.batch set).
+                if item.batch:
+                    InventoryService.record_entry(
+                        batch=item.batch,
+                        quantity=item.qty_base_units,
+                        reference_type="RETURN",
+                        reference_id=locked_order.pk,
+                        notes=f"Anulaci\u00f3n pedido {locked_order.order_number} (legacy)",
+                        user=user,
+                    )
+                continue
+            for alloc in allocations:
+                return_movement = InventoryService.record_entry(
+                    batch=alloc.batch,
+                    quantity=alloc.qty_base_units,
                     reference_type="RETURN",
                     reference_id=locked_order.pk,
-                    notes=f"Anulación pedido {locked_order.order_number}",
+                    notes=f"Anulaci\u00f3n pedido {locked_order.order_number}",
                     user=user,
                 )
+                alloc.return_movement = return_movement
+                alloc.updated_by = user
+                alloc.save(update_fields=["return_movement", "updated_by", "updated_at"])
 
         if locked_order.payment_type == "CREDITO":
             try:
-                credit_account = CreditAccount.objects.get(
-                    client=locked_order.client, is_active=True, is_deleted=False,
+                original_charge = CreditTransaction.all_objects.get(
+                    transaction_type="CHARGE",
+                    reference_type="SALE",
+                    reference_id=locked_order.pk,
+                    reversed_by__isnull=True,
                 )
-                CreditService.adjustment(
-                    account=credit_account,
-                    amount=-locked_order.total,
-                    notes=f"Anulación pedido {locked_order.order_number}",
-                    user=user,
+            except CreditTransaction.DoesNotExist:
+                raise BusinessLogicError(
+                    f"No se encontr\u00f3 cargo de cr\u00e9dito reversible para el pedido "
+                    f"{locked_order.order_number}. No se puede anular sin perder trazabilidad."
                 )
-            except CreditAccount.DoesNotExist:
-                pass
+            except CreditTransaction.MultipleObjectsReturned:
+                raise BusinessLogicError(
+                    f"Se encontraron m\u00faltiples cargos de cr\u00e9dito sin reversar para el "
+                    f"pedido {locked_order.order_number}; reconciliar manualmente."
+                )
+            CreditService.reverse_charge(
+                charge=original_charge,
+                notes=f"Anulaci\u00f3n pedido {locked_order.order_number}",
+                user=user,
+            )
 
     locked_order.status = "CANCELLED"
     locked_order.notes = f"{locked_order.notes}\n[ANULADO] {notes}".strip()

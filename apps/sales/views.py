@@ -24,7 +24,7 @@ class SalesOrderViewSet(viewsets.ModelViewSet):
     queryset = (
         SalesOrder.objects
         .select_related("client", "seller", "warehouse", "delivery_route")
-        .prefetch_related("items__product", "items__batch")
+        .prefetch_related("items__product", "items__batch", "items__batch_allocations__batch")
         .all()
     )
     permission_classes = (IsAuthenticated, ModulePermission)
@@ -126,7 +126,7 @@ class SalesOrderViewSet(viewsets.ModelViewSet):
         result = SalesOrderSerializer(
             SalesOrder.objects
             .select_related("client", "seller", "warehouse", "delivery_route")
-            .prefetch_related("items__product", "items__batch")
+            .prefetch_related("items__product", "items__batch", "items__batch_allocations__batch")
             .get(pk=order.pk)
         ).data
         return Response({"success": True, "data": result}, status=status.HTTP_201_CREATED)
@@ -159,7 +159,7 @@ class SalesOrderViewSet(viewsets.ModelViewSet):
         result = SalesOrderSerializer(
             SalesOrder.objects
             .select_related("client", "seller", "warehouse", "delivery_route")
-            .prefetch_related("items__product", "items__batch")
+            .prefetch_related("items__product", "items__batch", "items__batch_allocations__batch")
             .get(pk=updated_order.pk)
         ).data
         return Response({"success": True, "data": result})
