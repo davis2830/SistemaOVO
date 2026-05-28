@@ -1,8 +1,17 @@
 """Purchase entry service — creates batches and movements atomically."""
+from decimal import ROUND_HALF_UP, Decimal
+
 from django.db import transaction
 from django.utils import timezone
 
 from apps.warehouses.models import InventoryBatch, InventoryMovement
+
+TWOPLACES = Decimal("0.01")
+
+
+def _q(value) -> Decimal:
+    """Quantize a monetary Decimal to 2 places, ROUND_HALF_UP."""
+    return Decimal(value).quantize(TWOPLACES, rounding=ROUND_HALF_UP)
 
 
 def _generate_entry_number():
@@ -50,12 +59,12 @@ def process_purchase_entry(purchase_entry, items_data, user=None):
     """
     from .models import PurchaseEntryItem
 
-    total = 0
+    total = Decimal("0")
     for item_data in items_data:
         product = item_data["product"]
-        qty = item_data["quantity_received"]
-        cost = item_data["unit_cost"]
-        subtotal = qty * cost
+        qty = Decimal(item_data["quantity_received"])
+        cost = Decimal(item_data["unit_cost"])
+        subtotal = _q(qty * cost)
 
         batch = InventoryBatch.objects.create(
             batch_number=_generate_batch_number(product.code),
@@ -98,6 +107,6 @@ def process_purchase_entry(purchase_entry, items_data, user=None):
 
         total += subtotal
 
-    purchase_entry.total_cost = total
+    purchase_entry.total_cost = _q(total)
     purchase_entry.save(update_fields=["total_cost", "updated_at"])
     return purchase_entry

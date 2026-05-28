@@ -1,4 +1,6 @@
 """Billing service layer — invoice creation, FEL certification, cancellation."""
+from decimal import ROUND_HALF_UP, Decimal
+
 from django.db import transaction
 from django.utils import timezone
 
@@ -8,6 +10,13 @@ from apps.sales.models import SalesOrder
 from .fel_providers.base import FELProvider
 from .fel_providers.mock_provider import MockFELProvider
 from .xml_builder import build_invoice_xml
+
+TWOPLACES = Decimal("0.01")
+
+
+def _q(value) -> Decimal:
+    """Quantize a monetary Decimal to 2 places, ROUND_HALF_UP."""
+    return Decimal(value).quantize(TWOPLACES, rounding=ROUND_HALF_UP)
 
 
 def _get_fel_provider() -> FELProvider:
@@ -58,9 +67,9 @@ def create_invoice_from_order(order, user=None):
         client=order.client,
         document_type="FACT",
         invoice_date=timezone.now().date(),
-        subtotal=order.subtotal,
-        discount=order.discount,
-        total=order.total,
+        subtotal=_q(order.subtotal),
+        discount=_q(order.discount),
+        total=_q(order.total),
         created_by=user,
         updated_by=user,
     )
@@ -73,8 +82,8 @@ def create_invoice_from_order(order, user=None):
             display_unit=order_item.display_unit,
             display_qty=order_item.display_qty,
             unit_price=order_item.unit_price,
-            discount=0,
-            subtotal=order_item.subtotal,
+            discount=Decimal("0"),
+            subtotal=_q(order_item.subtotal),
             created_by=user,
             updated_by=user,
         )
