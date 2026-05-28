@@ -27,22 +27,12 @@ def _get_fel_provider() -> FELProvider:
     return MockFELProvider()
 
 
-def _generate_invoice_number():
-    """Generate next sequential invoice number: FAC-YYYY-NNNN."""
-    from .models import Invoice
+def _generate_invoice_number() -> str:
+    """Generate next sequential invoice number: FAC-YYYY-NNNNNN (6 digits, race-safe)."""
+    from apps.core.models import SequenceCounter
     year = timezone.now().year
-    prefix = f"FAC-{year}-"
-    last = (
-        Invoice.all_objects
-        .filter(invoice_number__startswith=prefix)
-        .order_by("-invoice_number")
-        .first()
-    )
-    if last:
-        seq = int(last.invoice_number.split("-")[-1]) + 1
-    else:
-        seq = 1
-    return f"{prefix}{seq:04d}"
+    seq = SequenceCounter.next(f"FAC-{year}")
+    return f"FAC-{year}-{seq:06d}"
 
 
 @transaction.atomic

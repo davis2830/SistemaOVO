@@ -14,39 +14,20 @@ def _q(value) -> Decimal:
     return Decimal(value).quantize(TWOPLACES, rounding=ROUND_HALF_UP)
 
 
-def _generate_entry_number():
-    """Generate next sequential entry number: EC-YYYY-NNNN."""
-    from .models import PurchaseEntry
+def _generate_entry_number() -> str:
+    """Generate next sequential entry number: EC-YYYY-NNNNNN (6 digits, race-safe)."""
+    from apps.core.models import SequenceCounter
     year = timezone.now().year
-    prefix = f"EC-{year}-"
-    last = (
-        PurchaseEntry.all_objects
-        .filter(entry_number__startswith=prefix)
-        .order_by("-entry_number")
-        .first()
-    )
-    if last:
-        seq = int(last.entry_number.split("-")[-1]) + 1
-    else:
-        seq = 1
-    return f"{prefix}{seq:04d}"
+    seq = SequenceCounter.next(f"EC-{year}")
+    return f"EC-{year}-{seq:06d}"
 
 
-def _generate_batch_number(product_code: str):
-    """Generate a unique batch number: LOT-PROD-YYYYMMDD-NNN."""
+def _generate_batch_number(product_code: str) -> str:
+    """Generate a unique batch number: LOT-PROD-YYYYMMDD-NNNN (4 digits, race-safe)."""
+    from apps.core.models import SequenceCounter
     today = timezone.now().strftime("%Y%m%d")
-    prefix = f"LOT-{product_code}-{today}-"
-    last = (
-        InventoryBatch.all_objects
-        .filter(batch_number__startswith=prefix)
-        .order_by("-batch_number")
-        .first()
-    )
-    if last:
-        seq = int(last.batch_number.split("-")[-1]) + 1
-    else:
-        seq = 1
-    return f"{prefix}{seq:03d}"
+    seq = SequenceCounter.next(f"LOT-{product_code}-{today}")
+    return f"LOT-{product_code}-{today}-{seq:04d}"
 
 
 @transaction.atomic

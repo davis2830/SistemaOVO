@@ -1,4 +1,7 @@
 """Product catalog models — products, categories, price lists."""
+from decimal import Decimal
+
+from django.core.validators import MinValueValidator
 from django.db import models
 
 from apps.core.models import ActiveManager, TimeStampedModel
@@ -25,14 +28,33 @@ class ProductCategory(TimeStampedModel):
 
 class Product(TimeStampedModel):
     """
-    Products with unit conversion: Caja → Cartón → Huevo (unidad base).
-    All inventory quantities are stored in base units (individual eggs).
+    Products with a configurable 3-tier unit hierarchy.
+
+    The legacy codes ``UNIDAD`` / ``CARTON`` / ``CAJA`` act as abstract
+    sizes (base / secondary / tertiary). Each product decides what they
+    represent through ``unit_base_name``, ``unit_secondary_name`` and
+    ``unit_tertiary_name`` (e.g. for eggs: "Unidad" / "Cartón" / "Caja";
+    for flour: "Kg" / "Bolsa 25kg" / "Saco 50kg"; for milk: "Litro" /
+    "Galón" / "Tambo"). Products that only use 1 or 2 tiers set
+    ``enable_secondary_unit`` / ``enable_tertiary_unit`` to False.
+
+    Conversion factors stay configurable via ``units_per_secondary`` and
+    ``secondary_per_tertiary``. All inventory and order quantities are
+    still stored in base units; only the display labels change.
     """
 
     UNIT_CHOICES = [
-        ("UNIDAD", "Unidad (huevo)"),
-        ("CARTON", "Cartón"),
-        ("CAJA", "Caja"),
+        ("UNIDAD", "Unidad base"),
+        ("CARTON", "Unidad secundaria"),
+        ("CAJA", "Unidad terciaria"),
+    ]
+
+    UNIT_KIND_CHOICES = [
+        ("EGGS", "Huevos"),
+        ("WEIGHT", "Peso"),
+        ("VOLUME", "Volumen"),
+        ("PIECE", "Pieza"),
+        ("OTHER", "Otro"),
     ]
 
     code = models.CharField(max_length=20, unique=True, db_index=True)
@@ -45,13 +67,37 @@ class Product(TimeStampedModel):
         related_name="products",
     )
     base_unit = models.CharField(max_length=20, choices=UNIT_CHOICES, default="UNIDAD")
-    units_per_carton = models.SmallIntegerField(
-        default=30,
-        help_text="Number of individual eggs per carton.",
+    unit_kind = models.CharField(
+        max_length=10, choices=UNIT_KIND_CHOICES, default="EGGS",
+        help_text="Tipo de unidad del producto (huevos, peso, volumen, etc.).",
     )
-    cartons_per_box = models.SmallIntegerField(
+    unit_base_name = models.CharField(
+        max_length=40, default="Unidad",
+        help_text="Etiqueta visible para la unidad base (ej. 'Unidad', 'Kg', 'Litro').",
+    )
+    unit_secondary_name = models.CharField(
+        max_length=40, default="Cart\u00f3n", blank=True,
+        help_text="Etiqueta visible para la unidad secundaria (ej. 'Cart\u00f3n', 'Bolsa').",
+    )
+    unit_tertiary_name = models.CharField(
+        max_length=40, default="Caja", blank=True,
+        help_text="Etiqueta visible para la unidad terciaria (ej. 'Caja', 'Tambo', 'Saco').",
+    )
+    enable_secondary_unit = models.BooleanField(
+        default=True, help_text="Si el producto se vende en presentaci\u00f3n secundaria.",
+    )
+    enable_tertiary_unit = models.BooleanField(
+        default=True, help_text="Si el producto se vende en presentaci\u00f3n terciaria.",
+    )
+    units_per_carton = models.PositiveIntegerField(
+        default=30,
+        validators=[MinValueValidator(1)],
+        help_text="Unidades base contenidas en una unidad secundaria.",
+    )
+    cartons_per_box = models.PositiveIntegerField(
         default=24,
-        help_text="Number of cartons per box.",
+        validators=[MinValueValidator(1)],
+        help_text="Unidades secundarias contenidas en una unidad terciaria.",
     )
     is_active = models.BooleanField(default=True, db_index=True)
 
@@ -63,31 +109,55 @@ class Product(TimeStampedModel):
         ordering = ["code"]
 
     def __str__(self):
-        return f"{self.code} — {self.name}"
+        return f"{self.code} \u2014 {self.name}"
 
     @property
-    def units_per_box(self):
-        """Total base units (eggs) in a box."""
+    def units_per_box(self) -> int:
+        """Total base units in a tertiary package."""
         return self.units_per_carton * self.cartons_per_box
 
-    def convert_to_base_units(self, quantity: float, unit: str) -> float:
-        """Convert a quantity in the given unit to base units (eggs)."""
+    def get_unit_label(self, unit_code: str) -> str:
+        """Return the product-specific label for a unit code (UNIDAD/CARTON/CAJA)."""
+        if unit_code == "UNIDAD":
+            return self.unit_base_name
+        if unit_code == "CARTON":
+            return self.unit_secondary_name
+        if unit_code == "CAJA":
+            return self.unit_tertiary_name
+        raise ValueError(f"Unidad desconocida: {unit_code}")
+
+    def _ensure_unit_enabled(self, unit_code: str) -> None:
+        if unit_code == "CARTON" and not self.enable_secondary_unit:
+            raise ValueError(
+                f"Producto {self.code} no admite presentaci\u00f3n secundaria ({self.unit_secondary_name})."
+            )
+        if unit_code == "CAJA" and not self.enable_tertiary_unit:
+            raise ValueError(
+                f"Producto {self.code} no admite presentaci\u00f3n terciaria ({self.unit_tertiary_name})."
+            )
+
+    def convert_to_base_units(self, quantity, unit: str) -> Decimal:
+        """Convert a quantity in the given unit to base units. Returns Decimal."""
+        self._ensure_unit_enabled(unit)
+        qty = Decimal(quantity)
         if unit == "UNIDAD":
-            return quantity
-        elif unit == "CARTON":
-            return quantity * self.units_per_carton
-        elif unit == "CAJA":
-            return quantity * self.units_per_box
+            return qty
+        if unit == "CARTON":
+            return qty * Decimal(self.units_per_carton)
+        if unit == "CAJA":
+            return qty * Decimal(self.units_per_box)
         raise ValueError(f"Unidad desconocida: {unit}")
 
-    def convert_from_base_units(self, base_qty: float, target_unit: str) -> float:
-        """Convert base units (eggs) to the target unit."""
+    def convert_from_base_units(self, base_qty, target_unit: str) -> Decimal:
+        """Convert base units to the target unit. Returns Decimal."""
+        self._ensure_unit_enabled(target_unit)
+        qty = Decimal(base_qty)
         if target_unit == "UNIDAD":
-            return base_qty
-        elif target_unit == "CARTON":
-            return base_qty / self.units_per_carton
-        elif target_unit == "CAJA":
-            return base_qty / self.units_per_box
+            return qty
+        if target_unit == "CARTON":
+            return qty / Decimal(self.units_per_carton)
+        if target_unit == "CAJA":
+            return qty / Decimal(self.units_per_box)
         raise ValueError(f"Unidad desconocida: {target_unit}")
 
 
