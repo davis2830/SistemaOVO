@@ -1,10 +1,14 @@
 """Product catalog models — products, categories, price lists."""
 from decimal import Decimal
 
+from django.core.exceptions import ValidationError
 from django.core.validators import MinValueValidator
 from django.db import models
 
-from apps.core.models import ActiveManager, TimeStampedModel
+from apps.core.models import ActiveManager, SequenceCounter, TimeStampedModel
+
+PRODUCT_CODE_PREFIX = "PRD-"
+PRODUCT_CODE_PAD = 6
 
 
 class ProductCategory(TimeStampedModel):
@@ -57,7 +61,10 @@ class Product(TimeStampedModel):
         ("OTHER", "Otro"),
     ]
 
-    code = models.CharField(max_length=20, unique=True, db_index=True)
+    code = models.CharField(
+        max_length=20, unique=True, db_index=True, blank=True,
+        help_text=f"Generado autom\u00e1ticamente como {PRODUCT_CODE_PREFIX}NNNNNN si se deja vac\u00edo.",
+    )
     name = models.CharField(max_length=120)
     category = models.ForeignKey(
         ProductCategory,
@@ -99,6 +106,24 @@ class Product(TimeStampedModel):
         validators=[MinValueValidator(1)],
         help_text="Unidades secundarias contenidas en una unidad terciaria.",
     )
+    stock_minimo = models.DecimalField(
+        max_digits=12, decimal_places=2, default=Decimal("0"),
+        validators=[MinValueValidator(Decimal("0"))],
+        help_text="Stock m\u00ednimo en unidades base para alertas de reposici\u00f3n.",
+    )
+    is_perishable = models.BooleanField(
+        default=False, db_index=True,
+        help_text="Si es True, las compras exigen fecha de vencimiento.",
+    )
+    vida_util_dias = models.PositiveIntegerField(
+        null=True, blank=True,
+        help_text="Vida \u00fatil sugerida en d\u00edas. Usado para pre-rellenar el vencimiento en compras.",
+    )
+    precio_venta_sugerido = models.DecimalField(
+        max_digits=12, decimal_places=4, default=Decimal("0"),
+        validators=[MinValueValidator(Decimal("0"))],
+        help_text="Precio de venta sugerido por unidad base (referencia, no obligatorio).",
+    )
     is_active = models.BooleanField(default=True, db_index=True)
 
     objects = ActiveManager()
@@ -110,6 +135,23 @@ class Product(TimeStampedModel):
 
     def __str__(self):
         return f"{self.code} \u2014 {self.name}"
+
+    def clean(self):
+        super().clean()
+        if self.is_perishable and self.vida_util_dias in (None, 0):
+            raise ValidationError({
+                "vida_util_dias": "Producto perecedero requiere vida \u00fatil en d\u00edas.",
+            })
+
+    def save(self, *args, **kwargs):
+        if not self.code:
+            self.code = self._next_auto_code()
+        super().save(*args, **kwargs)
+
+    @classmethod
+    def _next_auto_code(cls) -> str:
+        seq = SequenceCounter.next(PRODUCT_CODE_PREFIX)
+        return f"{PRODUCT_CODE_PREFIX}{seq:0{PRODUCT_CODE_PAD}d}"
 
     @property
     def units_per_box(self) -> int:

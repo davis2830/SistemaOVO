@@ -1,7 +1,10 @@
 """Serializers for purchases."""
+from datetime import date
 from decimal import Decimal
 
 from rest_framework import serializers
+
+from apps.catalog.models import Product
 
 from .models import PurchaseEntry, PurchaseEntryItem, Supplier
 
@@ -42,6 +45,26 @@ class PurchaseEntryItemInputSerializer(serializers.Serializer):
         max_digits=12, decimal_places=4, min_value=Decimal("0"),
     )
     expiry_date = serializers.DateField(required=False, allow_null=True, default=None)
+
+    def validate(self, attrs):
+        product_id = attrs.get("product")
+        expiry = attrs.get("expiry_date")
+        try:
+            product = Product.objects.get(pk=product_id, is_deleted=False)
+        except Product.DoesNotExist:
+            raise serializers.ValidationError({"product": "Producto no encontrado."})
+        if product.is_perishable and not expiry:
+            raise serializers.ValidationError({
+                "expiry_date": (
+                    f"El producto {product.code} es perecedero y requiere fecha de "
+                    f"vencimiento."
+                ),
+            })
+        if expiry and expiry < date.today():
+            raise serializers.ValidationError({
+                "expiry_date": "La fecha de vencimiento no puede ser anterior a hoy.",
+            })
+        return attrs
 
 
 class PurchaseEntrySerializer(serializers.ModelSerializer):

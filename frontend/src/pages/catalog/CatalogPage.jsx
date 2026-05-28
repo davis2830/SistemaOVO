@@ -45,6 +45,10 @@ const EMPTY_PROD = {
   enable_tertiary_unit: true,
   units_per_carton: UNIT_KIND_PRESETS.EGGS.units_per_carton,
   cartons_per_box: UNIT_KIND_PRESETS.EGGS.cartons_per_box,
+  stock_minimo: '0',
+  is_perishable: false,
+  vida_util_dias: '',
+  precio_venta_sugerido: '0',
 };
 
 export default function CatalogPage() {
@@ -97,6 +101,10 @@ export default function CatalogPage() {
       enable_tertiary_unit: r.enable_tertiary_unit ?? true,
       units_per_carton: r.units_per_carton || 30,
       cartons_per_box: r.cartons_per_box || 24,
+      stock_minimo: r.stock_minimo ?? '0',
+      is_perishable: r.is_perishable ?? false,
+      vida_util_dias: r.vida_util_dias ?? '',
+      precio_venta_sugerido: r.precio_venta_sugerido ?? '0',
     });
     setProdError('');
     setProdModal(true);
@@ -119,8 +127,8 @@ export default function CatalogPage() {
 
   const submitProd = async () => {
     setProdError('');
-    if (!prodForm.code || !prodForm.name) {
-      setProdError('Código y nombre son obligatorios.');
+    if (!prodForm.name) {
+      setProdError('El nombre del producto es obligatorio.');
       return;
     }
     if (!prodForm.unit_base_name) {
@@ -135,10 +143,18 @@ export default function CatalogPage() {
       setProdError('Configure la presentación terciaria o desactívela.');
       return;
     }
+    if (prodForm.is_perishable && (!prodForm.vida_util_dias || Number(prodForm.vida_util_dias) < 1)) {
+      setProdError('Producto perecedero requiere vida útil en días (> 0).');
+      return;
+    }
     setSaving(true);
     try {
       const payload = { ...prodForm };
       if (!payload.category) delete payload.category;
+      if (!prodEditing && !payload.code) delete payload.code;
+      payload.stock_minimo = Number(payload.stock_minimo) || 0;
+      payload.precio_venta_sugerido = Number(payload.precio_venta_sugerido) || 0;
+      payload.vida_util_dias = payload.vida_util_dias ? Number(payload.vida_util_dias) : null;
       if (prodEditing) await products.handleUpdate(prodEditing.id, payload);
       else await products.handleCreate(payload);
       setProdModal(false);
@@ -200,10 +216,19 @@ export default function CatalogPage() {
                 </div>
               )}
               <div className="grid grid-cols-2 gap-4">
-                <Input
-                  label="Código" required value={prodForm.code}
-                  onChange={(e) => setProdForm({ ...prodForm, code: e.target.value })}
-                />
+                <div>
+                  <Input
+                    label="Código" value={prodForm.code}
+                    onChange={(e) => setProdForm({ ...prodForm, code: e.target.value })}
+                    placeholder={prodEditing ? '' : 'Se generará PRD-XXXXXX'}
+                    disabled={!!prodEditing}
+                  />
+                  {!prodEditing && (
+                    <p className="text-[11px] text-gray-400 mt-1">
+                      Dejálo vacío para generación automática, o sobreescribí para casos especiales.
+                    </p>
+                  )}
+                </div>
                 <Input
                   label="Nombre" required value={prodForm.name}
                   onChange={(e) => setProdForm({ ...prodForm, name: e.target.value })}
@@ -295,6 +320,46 @@ export default function CatalogPage() {
                   <>1 {secondaryLabel} = {prodForm.units_per_carton} {baseLabel}</>
                 ) : (
                   <>Producto sin sub-presentaciones</>
+                )}
+              </div>
+
+              <div className="border-t border-gray-100 pt-4">
+                <h4 className="text-sm font-semibold text-charcoal mb-3">Inventario y precio</h4>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  <Input
+                    label={`Stock mínimo (${baseLabel})`} type="number" min="0" step="0.01"
+                    value={prodForm.stock_minimo}
+                    onChange={(e) => setProdForm({ ...prodForm, stock_minimo: e.target.value })}
+                  />
+                  <Input
+                    label={`Precio sugerido (Q por ${baseLabel})`} type="number" min="0" step="0.01"
+                    value={prodForm.precio_venta_sugerido}
+                    onChange={(e) => setProdForm({ ...prodForm, precio_venta_sugerido: e.target.value })}
+                  />
+                  <div className="flex items-end">
+                    <label className="flex items-center gap-2 text-sm text-gray-700">
+                      <input
+                        type="checkbox"
+                        checked={prodForm.is_perishable}
+                        onChange={(e) => setProdForm({ ...prodForm, is_perishable: e.target.checked })}
+                      />
+                      Producto perecedero
+                    </label>
+                  </div>
+                </div>
+                {prodForm.is_perishable && (
+                  <div className="mt-3">
+                    <Input
+                      label="Vida útil (días)" required type="number" min="1"
+                      value={prodForm.vida_util_dias}
+                      onChange={(e) => setProdForm({ ...prodForm, vida_util_dias: e.target.value })}
+                      placeholder="Ej. 30"
+                    />
+                    <p className="text-xs text-gray-400 mt-1">
+                      Las compras de este producto exigirán fecha de vencimiento. Si está configurada,
+                      el vencimiento se pre-rellena con fecha de compra + {prodForm.vida_util_dias || 'N'} días.
+                    </p>
+                  </div>
                 )}
               </div>
             </div>
