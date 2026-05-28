@@ -1,4 +1,6 @@
 """Serializers for purchases."""
+from decimal import Decimal
+
 from rest_framework import serializers
 
 from .models import PurchaseEntry, PurchaseEntryItem, Supplier
@@ -33,8 +35,12 @@ class PurchaseEntryItemSerializer(serializers.ModelSerializer):
 class PurchaseEntryItemInputSerializer(serializers.Serializer):
     """Input for creating purchase entry items."""
     product = serializers.UUIDField()
-    quantity_received = serializers.DecimalField(max_digits=12, decimal_places=2, min_value=0.01)
-    unit_cost = serializers.DecimalField(max_digits=12, decimal_places=4, min_value=0)
+    quantity_received = serializers.DecimalField(
+        max_digits=12, decimal_places=2, min_value=Decimal("0.01"),
+    )
+    unit_cost = serializers.DecimalField(
+        max_digits=12, decimal_places=4, min_value=Decimal("0"),
+    )
     expiry_date = serializers.DateField(required=False, allow_null=True, default=None)
 
 

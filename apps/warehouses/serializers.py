@@ -1,4 +1,6 @@
 """Serializers for warehouses & inventory."""
+from decimal import Decimal
+
 from rest_framework import serializers
 
 from .models import InventoryBatch, InventoryMovement, Warehouse
@@ -50,5 +52,7 @@ class InventoryMovementSerializer(serializers.ModelSerializer):
 class AdjustmentSerializer(serializers.Serializer):
     """Input for manual stock adjustment."""
     batch = serializers.UUIDField()
-    new_qty = serializers.DecimalField(max_digits=12, decimal_places=2, min_value=0)
+    new_qty = serializers.DecimalField(
+        max_digits=12, decimal_places=2, min_value=Decimal("0"),
+    )
     notes = serializers.CharField(min_length=5)

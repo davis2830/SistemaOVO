@@ -1,4 +1,6 @@
 """Serializers for sales."""
+from decimal import Decimal
+
 from rest_framework import serializers
 
 from .models import SalesOrder, SalesOrderItem
@@ -24,9 +26,17 @@ class SalesOrderItemInputSerializer(serializers.Serializer):
     """Input for creating order items."""
     product = serializers.UUIDField()
     display_unit = serializers.ChoiceField(choices=["UNIDAD", "CARTON", "CAJA"])
-    display_qty = serializers.DecimalField(max_digits=12, decimal_places=2, min_value=0.01)
-    unit_price = serializers.DecimalField(max_digits=12, decimal_places=4, min_value=0)
-    discount_pct = serializers.DecimalField(max_digits=5, decimal_places=2, required=False, default=0)
+    display_qty = serializers.DecimalField(
+        max_digits=12, decimal_places=2, min_value=Decimal("0.01"),
+    )
+    unit_price = serializers.DecimalField(
+        max_digits=12, decimal_places=4, min_value=Decimal("0"),
+    )
+    discount_pct = serializers.DecimalField(
+        max_digits=5, decimal_places=2,
+        required=False, default=Decimal("0"),
+        min_value=Decimal("0"), max_value=Decimal("100"),
+    )
 
 
 class SalesOrderSerializer(serializers.ModelSerializer):
@@ -64,7 +74,11 @@ class SalesOrderCreateSerializer(serializers.Serializer):
     payment_type = serializers.ChoiceField(choices=["CONTADO", "CREDITO"], default="CONTADO")
     order_date = serializers.DateField()
     delivery_date = serializers.DateField(required=False, allow_null=True, default=None)
-    discount = serializers.DecimalField(max_digits=14, decimal_places=2, required=False, default=0)
+    discount = serializers.DecimalField(
+        max_digits=14, decimal_places=2,
+        required=False, default=Decimal("0"),
+        min_value=Decimal("0"),
+    )
     notes = serializers.CharField(required=False, default="")
     items = SalesOrderItemInputSerializer(many=True, min_length=1)
 
