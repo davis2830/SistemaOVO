@@ -1,5 +1,5 @@
 """Sales service layer — order creation, confirmation with stock reservation, dispatch."""
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 from django.db import transaction
 from django.utils import timezone
@@ -7,6 +7,13 @@ from django.utils import timezone
 from apps.core.exceptions import BusinessLogicError, InsufficientStock
 from apps.credits.models import CreditAccount, CreditService
 from apps.warehouses.models import InventoryBatch, InventoryService
+
+TWOPLACES = Decimal("0.01")
+
+
+def _q(value: Decimal) -> Decimal:
+    """Quantize a monetary Decimal to 2 places, ROUND_HALF_UP."""
+    return Decimal(value).quantize(TWOPLACES, rounding=ROUND_HALF_UP)
 
 
 def _generate_order_number():
@@ -28,14 +35,18 @@ def _generate_order_number():
 
 
 def calculate_item_totals(item_data, product):
-    """Calculate base units and subtotal for an order item."""
-    qty_base = product.convert_to_base_units(
-        float(item_data["display_qty"]), item_data["display_unit"]
-    )
-    subtotal = item_data["display_qty"] * item_data["unit_price"]
-    if item_data.get("discount_pct", 0) > 0:
-        subtotal *= (1 - item_data["discount_pct"] / 100)
-    return Decimal(str(qty_base)), subtotal
+    """Calculate base units and subtotal (quantized) for an order item."""
+    display_qty = Decimal(item_data["display_qty"])
+    unit_price = Decimal(item_data["unit_price"])
+    discount_pct = Decimal(item_data.get("discount_pct", 0) or 0)
+
+    qty_base = product.convert_to_base_units(display_qty, item_data["display_unit"])
+    qty_base = Decimal(qty_base).quantize(TWOPLACES, rounding=ROUND_HALF_UP)
+
+    subtotal = display_qty * unit_price
+    if discount_pct > 0:
+        subtotal *= (Decimal("1") - discount_pct / Decimal("100"))
+    return qty_base, _q(subtotal)
 
 
 @transaction.atomic
@@ -83,9 +94,10 @@ def create_sales_order(*, client, seller, warehouse, order_date, items_data,
         )
         subtotal += item_subtotal
 
-    order.subtotal = subtotal
-    order.total = subtotal - discount
-    order.save(update_fields=["subtotal", "total", "updated_at"])
+    order.subtotal = _q(subtotal)
+    order.discount = _q(discount)
+    order.total = _q(subtotal - discount)
+    order.save(update_fields=["subtotal", "discount", "total", "updated_at"])
     return order
 
 

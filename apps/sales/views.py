@@ -38,6 +38,28 @@ class SalesOrderViewSet(viewsets.ModelViewSet):
             return SalesOrderCreateSerializer
         return SalesOrderSerializer
 
+    def update(self, request, *args, **kwargs):
+        instance = self.get_object()
+        if instance.status != "DRAFT":
+            return Response(
+                {
+                    "success": False,
+                    "error": {
+                        "code": "ORDER_NOT_EDITABLE",
+                        "message": (
+                            f"S\u00f3lo se pueden editar pedidos en estado BORRADOR. "
+                            f"Estado actual: {instance.get_status_display()}. "
+                            f"Use /transition/ para cambiar de estado o /transition/ con action='cancel' para anular."
+                        ),
+                    },
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
+        return super().update(request, *args, **kwargs)
+
+    def partial_update(self, request, *args, **kwargs):
+        return self.update(request, *args, **kwargs)
+
     def create(self, request, *args, **kwargs):
         serializer = SalesOrderCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -143,4 +165,13 @@ class SalesOrderViewSet(viewsets.ModelViewSet):
         return Response({"success": True, "data": result})
 
     def perform_destroy(self, instance):
+        if instance.status not in ("DRAFT", "CANCELLED"):
+            from rest_framework.exceptions import ValidationError
+            raise ValidationError({
+                "code": "ORDER_NOT_DELETABLE",
+                "message": (
+                    f"S\u00f3lo se pueden eliminar pedidos en BORRADOR o ANULADO. "
+                    f"Estado actual: {instance.get_status_display()}."
+                ),
+            })
         instance.soft_delete(self.request.user)

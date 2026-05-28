@@ -30,6 +30,28 @@ class InvoiceViewSet(viewsets.ModelViewSet):
     filterset_fields = ("status", "document_type", "client")
     ordering_fields = ("invoice_date", "total", "created_at")
 
+    def update(self, request, *args, **kwargs):
+        instance = self.get_object()
+        if instance.status != "DRAFT":
+            return Response(
+                {
+                    "success": False,
+                    "error": {
+                        "code": "INVOICE_NOT_EDITABLE",
+                        "message": (
+                            f"S\u00f3lo se pueden editar facturas en estado BORRADOR. "
+                            f"Estado actual: {instance.get_status_display()}. "
+                            f"Use /certify/ o /cancel/ para transicionar."
+                        ),
+                    },
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
+        return super().update(request, *args, **kwargs)
+
+    def partial_update(self, request, *args, **kwargs):
+        return self.update(request, *args, **kwargs)
+
     def create(self, request, *args, **kwargs):
         serializer = CreateInvoiceSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -85,4 +107,13 @@ class InvoiceViewSet(viewsets.ModelViewSet):
         return Response({"success": True, "data": result})
 
     def perform_destroy(self, instance):
+        if instance.status not in ("DRAFT", "CANCELLED"):
+            from rest_framework.exceptions import ValidationError
+            raise ValidationError({
+                "code": "INVOICE_NOT_DELETABLE",
+                "message": (
+                    f"S\u00f3lo se pueden eliminar facturas en BORRADOR o ANULADO. "
+                    f"Estado actual: {instance.get_status_display()}."
+                ),
+            })
         instance.soft_delete(self.request.user)
