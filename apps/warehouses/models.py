@@ -38,7 +38,7 @@ class InventoryBatch(TimeStampedModel):
         ("EXPIRED", "Expirado"),
     ]
 
-    batch_number = models.CharField(max_length=30, unique=True, db_index=True)
+    batch_number = models.CharField(max_length=50, unique=True, db_index=True)
     warehouse = models.ForeignKey(
         Warehouse, on_delete=models.PROTECT, related_name="batches", db_index=True,
     )

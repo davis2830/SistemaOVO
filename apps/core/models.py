@@ -2,7 +2,7 @@
 import uuid
 
 from django.conf import settings
-from django.db import models
+from django.db import models, transaction
 from django.utils import timezone
 
 
@@ -87,3 +87,40 @@ class AuditLog(models.Model):
 
     def __str__(self):
         return f"{self.action} {self.model_name}:{self.object_id} by {self.user_id}"
+
+
+class SequenceCounter(models.Model):
+    """
+    Per-prefix monotonic counter for generating document numbers
+    (PED-YYYY-NNNNNN, EC-YYYY-NNNNNN, FAC-YYYY-NNNNNN, LOT-CODE-YYYYMMDD-NNNN).
+
+    Replaces ``ORDER BY {col} DESC LIMIT 1`` lookups which had two bugs:
+    1. Race condition: two concurrent transactions read the same "last"
+       value and generated the same number.
+    2. Lexicographic ordering: 9999 > 10000 alphabetically, so the
+       sequence broke at the 10001st record.
+
+    Use ``SequenceCounter.next(key)`` inside an outer transaction. It
+    takes a row-level lock on the counter, increments and returns the
+    new value.
+    """
+
+    key = models.CharField(max_length=80, unique=True, db_index=True)
+    value = models.BigIntegerField(default=0)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "sequence_counters"
+
+    def __str__(self):
+        return f"{self.key} = {self.value}"
+
+    @classmethod
+    def next(cls, key: str) -> int:
+        """Atomically increment and return the next value for ``key``."""
+        with transaction.atomic():
+            cls.objects.get_or_create(key=key, defaults={"value": 0})
+            counter = cls.objects.select_for_update().get(key=key)
+            counter.value += 1
+            counter.save(update_fields=["value", "updated_at"])
+            return counter.value

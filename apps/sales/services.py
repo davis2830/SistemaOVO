@@ -16,22 +16,12 @@ def _q(value: Decimal) -> Decimal:
     return Decimal(value).quantize(TWOPLACES, rounding=ROUND_HALF_UP)
 
 
-def _generate_order_number():
-    """Generate next sequential order number: PED-YYYY-NNNN."""
-    from .models import SalesOrder
+def _generate_order_number() -> str:
+    """Generate next sequential order number: PED-YYYY-NNNNNN (6 digits, race-safe)."""
+    from apps.core.models import SequenceCounter
     year = timezone.now().year
-    prefix = f"PED-{year}-"
-    last = (
-        SalesOrder.all_objects
-        .filter(order_number__startswith=prefix)
-        .order_by("-order_number")
-        .first()
-    )
-    if last:
-        seq = int(last.order_number.split("-")[-1]) + 1
-    else:
-        seq = 1
-    return f"{prefix}{seq:04d}"
+    seq = SequenceCounter.next(f"PED-{year}")
+    return f"PED-{year}-{seq:06d}"
 
 
 def calculate_item_totals(item_data, product):
