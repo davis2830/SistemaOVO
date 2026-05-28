@@ -14,6 +14,7 @@ class ProductCategorySerializer(serializers.ModelSerializer):
 class ProductSerializer(serializers.ModelSerializer):
     category_name = serializers.CharField(source="category.name", read_only=True, default=None)
     units_per_box = serializers.IntegerField(read_only=True)
+    code = serializers.CharField(required=False, allow_blank=True)
 
     class Meta:
         model = Product
@@ -33,11 +34,30 @@ class ProductSerializer(serializers.ModelSerializer):
             "units_per_carton",
             "cartons_per_box",
             "units_per_box",
+            "stock_minimo",
+            "is_perishable",
+            "vida_util_dias",
+            "precio_venta_sugerido",
             "is_active",
             "created_at",
             "updated_at",
         )
         read_only_fields = ("id", "created_at", "updated_at")
+
+    def validate(self, attrs):
+        is_perishable = attrs.get(
+            "is_perishable",
+            getattr(self.instance, "is_perishable", False),
+        )
+        vida_util = attrs.get(
+            "vida_util_dias",
+            getattr(self.instance, "vida_util_dias", None),
+        )
+        if is_perishable and (vida_util in (None, 0)):
+            raise serializers.ValidationError({
+                "vida_util_dias": "Producto perecedero requiere vida \u00fatil en d\u00edas (> 0).",
+            })
+        return attrs
 
 
 class PriceListSerializer(serializers.ModelSerializer):

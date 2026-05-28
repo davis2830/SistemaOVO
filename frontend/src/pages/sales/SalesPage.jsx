@@ -77,6 +77,9 @@ export default function SalesPage() {
       const currentUnit = items[i].display_unit;
       const stillValid = enabled.some((u) => u.code === currentUnit);
       items[i].display_unit = stillValid ? currentUnit : DEFAULT_UNIT;
+      if (next && !items[i].unit_price && Number(next.precio_venta_sugerido) > 0) {
+        items[i].unit_price = String(next.precio_venta_sugerido);
+      }
     }
     setOrderItems(items);
   };

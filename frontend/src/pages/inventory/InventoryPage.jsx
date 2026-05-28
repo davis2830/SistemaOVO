@@ -37,7 +37,18 @@ const buildBatchColumns = (productById) => [
   {
     field: 'qty_remaining',
     headerName: 'Stock restante',
-    render: (r) => formatStock(r.qty_remaining, productById[r.product]),
+    render: (r) => {
+      const product = productById[r.product];
+      const value = Number(r.qty_remaining || 0);
+      const minimo = product ? Number(product.stock_minimo || 0) : 0;
+      const isLow = minimo > 0 && value <= minimo;
+      return (
+        <span className={isLow ? 'text-red-600 font-medium' : ''}>
+          {formatStock(r.qty_remaining, product)}
+          {isLow && <span className="ml-1 text-[11px] text-red-500">(bajo mínimo {minimo})</span>}
+        </span>
+      );
+    },
   },
   { field: 'status', headerName: 'Estado', render: (r) => <StatusBadge status={r.status} /> },
   { field: 'entry_date', headerName: 'Fecha Entrada' },

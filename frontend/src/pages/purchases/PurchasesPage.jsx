@@ -94,6 +94,14 @@ export default function PurchasesPage() {
   const updateItem = (i, field, value) => {
     const items = [...entryItems];
     items[i] = { ...items[i], [field]: value };
+    if (field === 'product') {
+      const product = productById[value];
+      if (product?.is_perishable && product.vida_util_dias && entryForm.entry_date && !items[i].expiry_date) {
+        const base = new Date(entryForm.entry_date);
+        base.setDate(base.getDate() + Number(product.vida_util_dias));
+        items[i].expiry_date = base.toISOString().split('T')[0];
+      }
+    }
     setEntryItems(items);
   };
 
@@ -106,6 +114,15 @@ export default function PurchasesPage() {
     const validItems = entryItems.filter((it) => it.product && it.quantity_received && it.unit_cost);
     if (validItems.length === 0) {
       setEntryError('Agregue al menos una línea con producto, cantidad y costo.');
+      return;
+    }
+    const missingExpiry = validItems.find((it) => {
+      const product = productById[it.product];
+      return product?.is_perishable && !it.expiry_date;
+    });
+    if (missingExpiry) {
+      const product = productById[missingExpiry.product];
+      setEntryError(`El producto ${product?.code || ''} es perecedero y requiere fecha de vencimiento.`);
       return;
     }
     setSaving(true);
@@ -257,8 +274,21 @@ export default function PurchasesPage() {
                             placeholder="0.00" min="0" />
                         </td>
                         <td className="px-3 py-2">
-                          <input type="date" className="w-full px-2 py-1.5 border border-gray-200 rounded-lg text-sm focus:outline-none focus:border-yolk"
-                            value={item.expiry_date} onChange={(e) => updateItem(i, 'expiry_date', e.target.value)} />
+                          <input
+                            type="date"
+                            className={`w-full px-2 py-1.5 border rounded-lg text-sm focus:outline-none focus:border-yolk ${
+                              productById[item.product]?.is_perishable && !item.expiry_date
+                                ? 'border-red-300 bg-red-50'
+                                : 'border-gray-200'
+                            }`}
+                            value={item.expiry_date}
+                            onChange={(e) => updateItem(i, 'expiry_date', e.target.value)}
+                          />
+                          {productById[item.product]?.is_perishable && (
+                            <p className="text-[11px] text-amber-600 mt-1">
+                              Perecedero: vencimiento obligatorio
+                            </p>
+                          )}
                         </td>
                         <td className="px-3 py-2">
                           {entryItems.length > 1 && (
