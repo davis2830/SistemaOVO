@@ -1,5 +1,8 @@
 """Sales orders and order items."""
+from decimal import Decimal
+
 from django.conf import settings
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 
 from apps.core.models import ActiveManager, TimeStampedModel
@@ -93,7 +96,11 @@ class SalesOrderItem(TimeStampedModel):
         max_digits=12, decimal_places=2, help_text="Quantity in base units (eggs) — auto-calculated.",
     )
     unit_price = models.DecimalField(max_digits=12, decimal_places=4, help_text="Price per display_unit.")
-    discount_pct = models.DecimalField(max_digits=5, decimal_places=2, default=0)
+    discount_pct = models.DecimalField(
+        max_digits=5, decimal_places=2, default=Decimal("0"),
+        validators=[MinValueValidator(Decimal("0")), MaxValueValidator(Decimal("100"))],
+        help_text="Porcentaje de descuento por l\u00ednea (0 a 100).",
+    )
     subtotal = models.DecimalField(max_digits=14, decimal_places=2)
     batch = models.ForeignKey(
         "warehouses.InventoryBatch",
@@ -107,6 +114,12 @@ class SalesOrderItem(TimeStampedModel):
     class Meta:
         db_table = "sales_order_items"
         ordering = ["order", "created_at"]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(discount_pct__gte=0) & models.Q(discount_pct__lte=100),
+                name="sales_item_discount_pct_0_100",
+            ),
+        ]
 
     def __str__(self):
         return f"{self.display_qty} {self.display_unit} {self.product.code}"

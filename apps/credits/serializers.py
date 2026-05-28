@@ -1,4 +1,6 @@
 """Serializers for credits."""
+from decimal import Decimal
+
 from rest_framework import serializers
 
 from .models import CreditAccount, CreditTransaction
@@ -39,7 +41,9 @@ class CreditTransactionSerializer(serializers.ModelSerializer):
 class PaymentSerializer(serializers.Serializer):
     """Input for recording a payment."""
     account = serializers.UUIDField()
-    amount = serializers.DecimalField(max_digits=12, decimal_places=2, min_value=0.01)
+    amount = serializers.DecimalField(
+        max_digits=12, decimal_places=2, min_value=Decimal("0.01"),
+    )
     payment_method = serializers.ChoiceField(choices=CreditTransaction.PAYMENT_METHODS)
     reference_number = serializers.CharField(required=False, default="")
     notes = serializers.CharField(required=False, default="")
