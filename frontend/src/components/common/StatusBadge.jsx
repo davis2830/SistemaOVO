@@ -23,6 +23,8 @@ const STATUS_STYLES = {
   COMPLETED: 'bg-green-100 text-green-700',
   IN: 'bg-green-100 text-green-700',
   OUT: 'bg-red-100 text-red-700',
+  IN_FAVOR: 'bg-green-100 text-green-700',
+  SETTLED: 'bg-gray-100 text-gray-600',
 };
 
 export default function StatusBadge({ status, label }) {

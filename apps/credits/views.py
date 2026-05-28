@@ -6,6 +6,7 @@ from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
+from apps.core.exceptions import BusinessLogicError
 from apps.users.permissions import ModulePermission
 
 from .models import CreditAccount, CreditService, CreditTransaction
@@ -49,14 +50,21 @@ class CreditAccountViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_404_NOT_FOUND,
             )
 
-        txn = CreditService.payment(
-            account=account,
-            amount=Decimal(str(data["amount"])),
-            payment_method=data["payment_method"],
-            reference_number=data.get("reference_number", ""),
-            notes=data.get("notes", ""),
-            user=request.user,
-        )
+        try:
+            txn = CreditService.payment(
+                account=account,
+                amount=Decimal(str(data["amount"])),
+                payment_method=data["payment_method"],
+                reference_number=data.get("reference_number", ""),
+                notes=data.get("notes", ""),
+                allow_overpayment=data.get("allow_overpayment", False),
+                user=request.user,
+            )
+        except BusinessLogicError as exc:
+            return Response(
+                {"success": False, "error": {"code": "PAYMENT_REJECTED", "message": str(exc)}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         return Response({"success": True, "data": CreditTransactionSerializer(txn).data})
 
 
