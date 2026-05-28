@@ -20,7 +20,11 @@ class CreditAccount(TimeStampedModel):
     credit_limit = models.DecimalField(max_digits=12, decimal_places=2, default=0)
     current_balance = models.DecimalField(
         max_digits=12, decimal_places=2, default=0,
-        help_text="Positive = client owes money.",
+        help_text="Positive = client owes money; negative = saldo a favor.",
+    )
+    allow_credit_overrun = models.BooleanField(
+        default=False,
+        help_text="Permite confirmar pedidos a cr\u00e9dito aunque excedan el l\u00edmite (decisi\u00f3n admin por cuenta).",
     )
     is_active = models.BooleanField(default=True, db_index=True)
 
@@ -36,13 +40,30 @@ class CreditAccount(TimeStampedModel):
 
     @property
     def available_credit(self) -> Decimal:
-        return max(self.credit_limit - self.current_balance, Decimal("0"))
+        """How much more the client can borrow.
+
+        When ``current_balance`` is negative (saldo a favor), the client can
+        borrow ``credit_limit + |balance|``. Never returns negative.
+        """
+        remaining = self.credit_limit - self.current_balance
+        return max(remaining, Decimal("0"))
 
     @property
     def utilization_pct(self) -> float:
-        if self.credit_limit == 0:
+        """0..100 when there is debt; 0 when balance <= 0 (al d\u00eda or a favor)."""
+        if self.credit_limit == 0 or self.current_balance <= 0:
             return 0.0
-        return float(self.current_balance / self.credit_limit * 100)
+        pct = float(self.current_balance / self.credit_limit * 100)
+        return min(pct, 100.0)
+
+    @property
+    def balance_status(self) -> str:
+        """Human-friendly status for UI: PENDING / IN_FAVOR / SETTLED."""
+        if self.current_balance > 0:
+            return "PENDING"
+        if self.current_balance < 0:
+            return "IN_FAVOR"
+        return "SETTLED"
 
 
 class CreditTransaction(TimeStampedModel):
@@ -104,13 +125,26 @@ class CreditService:
     def charge(*, account: CreditAccount, amount: Decimal,
                reference_type: str = "", reference_id=None, reference_number: str = "",
                notes: str = "", user=None) -> CreditTransaction:
-        """Add a charge (debit) to the credit account."""
+        """Add a charge (debit) to the credit account.
+
+        Rejects when the resulting balance would exceed ``credit_limit`` unless
+        ``allow_credit_overrun=True``. Inactive accounts are always rejected.
+        """
+        if amount is None or Decimal(amount) <= 0:
+            raise BusinessLogicError("El monto del cargo debe ser mayor que 0.")
+        amount = Decimal(amount)
         locked = CreditAccount.objects.select_for_update().get(pk=account.pk)
-        if amount > locked.available_credit:
+        if not locked.is_active:
             raise BusinessLogicError(
-                f"Crédito insuficiente: disponible Q{locked.available_credit}, solicitado Q{amount}"
+                "La cuenta de crédito está inactiva; no admite cargos."
             )
-        locked.current_balance += amount
+        projected = locked.current_balance + amount
+        if projected > locked.credit_limit and not locked.allow_credit_overrun:
+            raise BusinessLogicError(
+                f"Crédito insuficiente: disponible Q{locked.available_credit}, "
+                f"solicitado Q{amount}. Habilite 'allow_credit_overrun' para exceder el límite."
+            )
+        locked.current_balance = projected
         locked.save(update_fields=["current_balance", "updated_at"])
 
         return CreditTransaction.objects.create(
@@ -129,19 +163,33 @@ class CreditService:
     @staticmethod
     @transaction.atomic
     def payment(*, account: CreditAccount, amount: Decimal, payment_method: str,
-                reference_number: str = "", notes: str = "", user=None) -> CreditTransaction:
+                reference_number: str = "", notes: str = "", user=None,
+                allow_overpayment: bool = False) -> CreditTransaction:
         """
         Record a payment (credit) against the credit account.
 
-        amount must be strictly positive. Overpayment is allowed and produces
-        a negative current_balance (saldo a favor). The stored `amount`
-        always matches what was actually applied; the previous code clamped
-        balance to 0 but persisted the original amount, breaking reconciliation.
+        ``amount`` must be strictly positive. The account must have positive
+        ``current_balance`` (deuda pendiente); paying when al día or saldo a
+        favor is rejected. Overpayment (amount > current_balance) is only
+        allowed when ``allow_overpayment=True``, producing a negative balance.
         """
         if amount is None or Decimal(amount) <= 0:
             raise BusinessLogicError("El monto del pago debe ser mayor que 0.")
         amount = Decimal(amount)
         locked = CreditAccount.objects.select_for_update().get(pk=account.pk)
+        if not locked.is_active:
+            raise BusinessLogicError(
+                "La cuenta de crédito está inactiva; no admite pagos."
+            )
+        if locked.current_balance <= 0:
+            raise BusinessLogicError(
+                f"El cliente no tiene saldo pendiente (saldo actual: Q{locked.current_balance})."
+            )
+        if amount > locked.current_balance and not allow_overpayment:
+            raise BusinessLogicError(
+                f"El pago (Q{amount}) excede el saldo pendiente (Q{locked.current_balance}). "
+                f"Habilite 'allow_overpayment' para registrar saldo a favor."
+            )
         locked.current_balance -= amount
         locked.save(update_fields=["current_balance", "updated_at"])
 
