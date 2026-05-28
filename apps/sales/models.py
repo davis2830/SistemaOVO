@@ -123,3 +123,62 @@ class SalesOrderItem(TimeStampedModel):
 
     def __str__(self):
         return f"{self.display_qty} {self.display_unit} {self.product.code}"
+
+    @property
+    def total_allocated_base_units(self) -> Decimal:
+        """Sum of qty_base_units actually consumed across all batches."""
+        return self.batch_allocations.aggregate(
+            total=models.Sum("qty_base_units"),
+        )["total"] or Decimal("0")
+
+
+class SalesOrderItemBatch(TimeStampedModel):
+    """
+    N:M assignment of inventory batches to a SalesOrderItem.
+
+    When an order is confirmed, FIFO can consume one or more batches per
+    line. Each row records exactly how many base units were taken from a
+    given batch and links to the SALIDA movement that did it. On cancel,
+    record_entry can return the exact quantity to the original batch and
+    we record the ENTRADA movement in return_movement.
+    """
+
+    item = models.ForeignKey(
+        SalesOrderItem, on_delete=models.CASCADE, related_name="batch_allocations",
+    )
+    batch = models.ForeignKey(
+        "warehouses.InventoryBatch",
+        on_delete=models.PROTECT, related_name="sales_item_allocations",
+    )
+    qty_base_units = models.DecimalField(
+        max_digits=12, decimal_places=2,
+        validators=[MinValueValidator(Decimal("0.01"))],
+        help_text="Cantidad consumida de este lote, en unidades base.",
+    )
+    exit_movement = models.ForeignKey(
+        "warehouses.InventoryMovement",
+        on_delete=models.PROTECT, related_name="sales_exit_allocations",
+        help_text="Movimiento SALIDA generado al confirmar.",
+    )
+    return_movement = models.ForeignKey(
+        "warehouses.InventoryMovement",
+        null=True, blank=True, on_delete=models.PROTECT,
+        related_name="sales_return_allocations",
+        help_text="Movimiento ENTRADA generado al anular (si aplica).",
+    )
+
+    objects = ActiveManager()
+    all_objects = models.Manager()
+
+    class Meta:
+        db_table = "sales_order_item_batches"
+        ordering = ["item", "created_at"]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(qty_base_units__gt=0),
+                name="sales_item_batch_qty_positive",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.item.product.code} x {self.qty_base_units} \u2190 {self.batch.batch_number}"

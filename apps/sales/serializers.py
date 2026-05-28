@@ -3,13 +3,23 @@ from decimal import Decimal
 
 from rest_framework import serializers
 
-from .models import SalesOrder, SalesOrderItem
+from .models import SalesOrder, SalesOrderItem, SalesOrderItemBatch
+
+
+class SalesOrderItemBatchSerializer(serializers.ModelSerializer):
+    batch_number = serializers.CharField(source="batch.batch_number", read_only=True)
+
+    class Meta:
+        model = SalesOrderItemBatch
+        fields = ("id", "batch", "batch_number", "qty_base_units", "exit_movement", "return_movement")
+        read_only_fields = fields
 
 
 class SalesOrderItemSerializer(serializers.ModelSerializer):
     product_code = serializers.CharField(source="product.code", read_only=True)
     product_name = serializers.CharField(source="product.name", read_only=True)
     batch_number = serializers.CharField(source="batch.batch_number", read_only=True, default=None)
+    batch_allocations = SalesOrderItemBatchSerializer(many=True, read_only=True)
 
     class Meta:
         model = SalesOrderItem
@@ -17,9 +27,11 @@ class SalesOrderItemSerializer(serializers.ModelSerializer):
             "id", "product", "product_code", "product_name",
             "display_unit", "display_qty", "qty_base_units",
             "unit_price", "discount_pct", "subtotal",
-            "batch", "batch_number",
+            "batch", "batch_number", "batch_allocations",
         )
-        read_only_fields = ("id", "qty_base_units", "subtotal", "batch", "batch_number")
+        read_only_fields = (
+            "id", "qty_base_units", "subtotal", "batch", "batch_number", "batch_allocations",
+        )
 
 
 class SalesOrderItemInputSerializer(serializers.Serializer):

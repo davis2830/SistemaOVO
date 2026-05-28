@@ -79,6 +79,11 @@ class CreditTransaction(TimeStampedModel):
     reference_id = models.UUIDField(null=True, blank=True, help_text="ID of source document.")
     reference_number = models.CharField(max_length=50, blank=True, default="")
     notes = models.TextField(blank=True, default="")
+    reverses = models.OneToOneField(
+        "self", null=True, blank=True, on_delete=models.PROTECT,
+        related_name="reversed_by",
+        help_text="If set, this transaction reverses the referenced one.",
+    )
 
     objects = ActiveManager()
     all_objects = models.Manager()
@@ -125,11 +130,19 @@ class CreditService:
     @transaction.atomic
     def payment(*, account: CreditAccount, amount: Decimal, payment_method: str,
                 reference_number: str = "", notes: str = "", user=None) -> CreditTransaction:
-        """Record a payment (credit) against the credit account."""
+        """
+        Record a payment (credit) against the credit account.
+
+        amount must be strictly positive. Overpayment is allowed and produces
+        a negative current_balance (saldo a favor). The stored `amount`
+        always matches what was actually applied; the previous code clamped
+        balance to 0 but persisted the original amount, breaking reconciliation.
+        """
+        if amount is None or Decimal(amount) <= 0:
+            raise BusinessLogicError("El monto del pago debe ser mayor que 0.")
+        amount = Decimal(amount)
         locked = CreditAccount.objects.select_for_update().get(pk=account.pk)
         locked.current_balance -= amount
-        if locked.current_balance < 0:
-            locked.current_balance = Decimal("0")
         locked.save(update_fields=["current_balance", "updated_at"])
 
         return CreditTransaction.objects.create(
@@ -148,13 +161,18 @@ class CreditService:
     @transaction.atomic
     def adjustment(*, account: CreditAccount, amount: Decimal, notes: str,
                    user=None) -> CreditTransaction:
-        """Manual adjustment. Positive increases debt, negative decreases it."""
+        """Manual adjustment. Positive increases debt, negative decreases it.
+
+        Notes are mandatory. Balance is NOT clamped — a negative balance is a
+        valid business state (crédito a favor).
+        """
         if not notes.strip():
-            raise ValueError("Los ajustes requieren justificación.")
+            raise BusinessLogicError("Los ajustes de crédito requieren justificación.")
+        if amount is None or Decimal(amount) == 0:
+            raise BusinessLogicError("El monto del ajuste no puede ser 0.")
+        amount = Decimal(amount)
         locked = CreditAccount.objects.select_for_update().get(pk=account.pk)
         locked.current_balance += amount
-        if locked.current_balance < 0:
-            locked.current_balance = Decimal("0")
         locked.save(update_fields=["current_balance", "updated_at"])
 
         return CreditTransaction.objects.create(
@@ -163,6 +181,41 @@ class CreditService:
             amount=amount,
             balance_after=locked.current_balance,
             notes=notes,
+            created_by=user,
+            updated_by=user,
+        )
+
+    @staticmethod
+    @transaction.atomic
+    def reverse_charge(*, charge: "CreditTransaction", notes: str,
+                       user=None) -> "CreditTransaction":
+        """
+        Reverse an existing CHARGE transaction by creating a linked ADJUSTMENT
+        with `reverses` pointing back to the original. Prevents double-reversal.
+        """
+        if charge.transaction_type != "CHARGE":
+            raise BusinessLogicError(
+                f"S\u00f3lo se pueden reversar transacciones CHARGE (recibido: {charge.transaction_type})."
+            )
+        if CreditTransaction.all_objects.filter(reverses=charge).exists():
+            raise BusinessLogicError("Esta transacción ya fue reversada.")
+        if not notes.strip():
+            raise BusinessLogicError("El reverso de crédito requiere justificación.")
+
+        locked = CreditAccount.objects.select_for_update().get(pk=charge.account_id)
+        locked.current_balance -= charge.amount
+        locked.save(update_fields=["current_balance", "updated_at"])
+
+        return CreditTransaction.objects.create(
+            account=locked,
+            transaction_type="ADJUSTMENT",
+            amount=-charge.amount,
+            balance_after=locked.current_balance,
+            reference_type=charge.reference_type,
+            reference_id=charge.reference_id,
+            reference_number=charge.reference_number,
+            notes=notes,
+            reverses=charge,
             created_by=user,
             updated_by=user,
         )
