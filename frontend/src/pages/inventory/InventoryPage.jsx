@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import PageHeader from '../../components/common/PageHeader';
 import SearchBar from '../../components/common/SearchBar';
 import DataTable from '../../components/common/DataTable';
@@ -6,7 +6,19 @@ import FormModal from '../../components/common/FormModal';
 import StatusBadge from '../../components/common/StatusBadge';
 import { Input, Tabs } from '../../components/common/FormField';
 import useCrud from '../../hooks/useCrud';
-import { warehousesAPI, batchesAPI, movementsAPI } from '../../api/endpoints';
+import { warehousesAPI, batchesAPI, movementsAPI, productsAPI } from '../../api/endpoints';
+import { getUnitLabel, getEnabledUnits } from '../../utils/productUnits';
+
+const formatStock = (qty, product) => {
+  const value = Number(qty || 0);
+  const baseLabel = getUnitLabel(product, 'UNIDAD') || 'Unidad';
+  if (!product) return `${value} ${baseLabel}`;
+  const units = getEnabledUnits(product);
+  const top = units[units.length - 1];
+  if (!top || top.factor === 1) return `${value} ${baseLabel}`;
+  const converted = value / top.factor;
+  return `${value} ${baseLabel} (≈ ${converted.toFixed(2)} ${top.label})`;
+};
 
 const WH_COLUMNS = [
   { field: 'name', headerName: 'Nombre' },
@@ -14,18 +26,34 @@ const WH_COLUMNS = [
   { field: 'is_active', headerName: 'Activo', render: (r) => r.is_active ? 'Sí' : 'No' },
 ];
 
-const BATCH_COLUMNS = [
+const buildBatchColumns = (productById) => [
   { field: 'batch_number', headerName: 'Lote' },
-  { field: 'product_name', headerName: 'Producto', render: (r) => r.product_name || r.product_code || '—' },
+  {
+    field: 'product_name',
+    headerName: 'Producto',
+    render: (r) => (r.product_code ? `${r.product_code} — ` : '') + (r.product_name || '—'),
+  },
   { field: 'warehouse_name', headerName: 'Bodega', render: (r) => r.warehouse_name || '—' },
-  { field: 'qty_remaining', headerName: 'Cantidad Restante' },
+  {
+    field: 'qty_remaining',
+    headerName: 'Stock restante',
+    render: (r) => formatStock(r.qty_remaining, productById[r.product]),
+  },
   { field: 'status', headerName: 'Estado', render: (r) => <StatusBadge status={r.status} /> },
   { field: 'entry_date', headerName: 'Fecha Entrada' },
 ];
 
-const MOV_COLUMNS = [
+const buildMovColumns = (productById) => [
   { field: 'movement_type', headerName: 'Tipo', render: (r) => <StatusBadge status={r.movement_type} /> },
-  { field: 'quantity', headerName: 'Cantidad' },
+  {
+    field: 'quantity',
+    headerName: 'Cantidad',
+    render: (r) => {
+      const product = productById[r.product];
+      const baseLabel = getUnitLabel(product, 'UNIDAD') || 'Unidad';
+      return `${Number(r.quantity || 0)} ${baseLabel}`;
+    },
+  },
   { field: 'batch_number', headerName: 'Lote', render: (r) => r.batch_number || '—' },
   { field: 'reference_type', headerName: 'Referencia' },
   { field: 'created_at', headerName: 'Fecha', render: (r) => new Date(r.created_at).toLocaleString() },
@@ -39,6 +67,14 @@ export default function InventoryPage() {
   const warehouses = useCrud(warehousesAPI);
   const batches = useCrud(batchesAPI);
   const movements = useCrud(movementsAPI, { autoLoad: false });
+  const products = useCrud(productsAPI);
+
+  const productById = useMemo(
+    () => Object.fromEntries(products.rows.map((p) => [p.id, p])),
+    [products.rows],
+  );
+  const batchColumns = useMemo(() => buildBatchColumns(productById), [productById]);
+  const movColumns = useMemo(() => buildMovColumns(productById), [productById]);
 
   const [whModal, setWhModal] = useState(false);
   const [whEditing, setWhEditing] = useState(null);
@@ -88,8 +124,8 @@ export default function InventoryPage() {
           </FormModal>
         </>
       )}
-      {tab === 1 && <DataTable columns={BATCH_COLUMNS} rows={filter(batches.rows)} loading={batches.loading} />}
-      {tab === 2 && <DataTable columns={MOV_COLUMNS} rows={filter(movements.rows)} loading={movements.loading} />}
+      {tab === 1 && <DataTable columns={batchColumns} rows={filter(batches.rows)} loading={batches.loading} />}
+      {tab === 2 && <DataTable columns={movColumns} rows={filter(movements.rows)} loading={movements.loading} />}
     </>
   );
 }

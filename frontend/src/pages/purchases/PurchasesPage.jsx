@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import PageHeader from '../../components/common/PageHeader';
 import SearchBar from '../../components/common/SearchBar';
 import DataTable from '../../components/common/DataTable';
@@ -8,6 +8,9 @@ import StatusBadge from '../../components/common/StatusBadge';
 import { Input, Select, Textarea, Tabs, Alert } from '../../components/common/FormField';
 import useCrud from '../../hooks/useCrud';
 import { suppliersAPI, purchaseEntriesAPI, warehousesAPI, productsAPI } from '../../api/endpoints';
+import { getUnitLabel, getUnitsSummary } from '../../utils/productUnits';
+
+const Q = (n) => `Q ${Number(n || 0).toFixed(2)}`;
 
 const SUP_COLUMNS = [
   { field: 'nit', headerName: 'NIT', width: 120 },
@@ -68,6 +71,11 @@ export default function PurchasesPage() {
     setSaving(false);
   };
 
+  const productById = useMemo(
+    () => Object.fromEntries(products.rows.map((p) => [p.id, p])),
+    [products.rows],
+  );
+
   const today = new Date().toISOString().split('T')[0];
   const openEntryCreate = () => {
     setEntryForm({ supplier: '', warehouse: '', entry_date: today, notes: '' });
@@ -75,6 +83,12 @@ export default function PurchasesPage() {
     setEntryError('');
     setEntryModal(true);
   };
+
+  const entryTotal = entryItems.reduce((acc, it) => {
+    const q = parseFloat(it.quantity_received) || 0;
+    const c = parseFloat(it.unit_cost) || 0;
+    return acc + q * c;
+  }, 0);
   const addItem = () => setEntryItems([...entryItems, { ...EMPTY_ITEM }]);
   const removeItem = (i) => setEntryItems(entryItems.filter((_, idx) => idx !== i));
   const updateItem = (i, field, value) => {
@@ -204,7 +218,7 @@ export default function PurchasesPage() {
                     <tr className="bg-eggshell">
                       <th className="text-left px-3 py-2 text-xs font-semibold text-gray-500">Producto</th>
                       <th className="text-left px-3 py-2 text-xs font-semibold text-gray-500">Cantidad</th>
-                      <th className="text-left px-3 py-2 text-xs font-semibold text-gray-500">Costo Unitario</th>
+                      <th className="text-left px-3 py-2 text-xs font-semibold text-gray-500">Costo por unidad base</th>
                       <th className="text-left px-3 py-2 text-xs font-semibold text-gray-500">Vencimiento</th>
                       <th className="w-10"></th>
                     </tr>
@@ -216,13 +230,26 @@ export default function PurchasesPage() {
                           <select className="w-full px-2 py-1.5 border border-gray-200 rounded-lg text-sm focus:outline-none focus:border-yolk"
                             value={item.product} onChange={(e) => updateItem(i, 'product', e.target.value)}>
                             <option value="">— Producto —</option>
-                            {products.rows.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                            {products.rows.map((p) => (
+                              <option key={p.id} value={p.id}>{p.code} — {p.name}</option>
+                            ))}
                           </select>
+                          {productById[item.product] && (
+                            <p className="text-[11px] text-gray-400 mt-1 truncate">
+                              {getUnitsSummary(productById[item.product]) ||
+                                `Unidad base: ${productById[item.product].unit_base_name}`}
+                            </p>
+                          )}
                         </td>
                         <td className="px-3 py-2">
                           <input type="number" className="w-full px-2 py-1.5 border border-gray-200 rounded-lg text-sm focus:outline-none focus:border-yolk"
                             value={item.quantity_received} onChange={(e) => updateItem(i, 'quantity_received', e.target.value)}
-                            placeholder="0" min="1" />
+                            placeholder="0" min="0.01" step="0.01" />
+                          {productById[item.product] && (
+                            <p className="text-[11px] text-gray-400 mt-1">
+                              en {productById[item.product].unit_base_name}
+                            </p>
+                          )}
                         </td>
                         <td className="px-3 py-2">
                           <input type="number" step="0.01" className="w-full px-2 py-1.5 border border-gray-200 rounded-lg text-sm focus:outline-none focus:border-yolk"
@@ -247,6 +274,12 @@ export default function PurchasesPage() {
                   </tbody>
                 </table>
               </div>
+              <div className="flex justify-end pt-2">
+                <div className="text-sm w-64 flex justify-between font-semibold text-charcoal border-t border-gray-200 pt-1">
+                  <span>Costo total estimado</span>
+                  <span>{Q(entryTotal)}</span>
+                </div>
+              </div>
             </div>
           </FormModal>
 
@@ -267,17 +300,26 @@ export default function PurchasesPage() {
                         <th className="text-left px-3 py-2 text-xs font-semibold text-gray-500">Producto</th>
                         <th className="text-left px-3 py-2 text-xs font-semibold text-gray-500">Cantidad</th>
                         <th className="text-left px-3 py-2 text-xs font-semibold text-gray-500">Costo Unit.</th>
-                        <th className="text-left px-3 py-2 text-xs font-semibold text-gray-500">Subtotal</th>
+                        <th className="text-right px-3 py-2 text-xs font-semibold text-gray-500">Subtotal</th>
                       </tr></thead>
                       <tbody>
-                        {detailEntry.items.map((it, i) => (
-                          <tr key={i} className="border-t border-gray-100">
-                            <td className="px-3 py-2">{it.product_name || it.product}</td>
-                            <td className="px-3 py-2">{it.quantity_received}</td>
-                            <td className="px-3 py-2">Q {Number(it.unit_cost).toFixed(2)}</td>
-                            <td className="px-3 py-2">Q {(it.quantity_received * it.unit_cost).toFixed(2)}</td>
-                          </tr>
-                        ))}
+                        {detailEntry.items.map((it, i) => {
+                          const product = productById[it.product];
+                          const baseUnit = getUnitLabel(product, 'UNIDAD') || 'Unidad';
+                          return (
+                            <tr key={i} className="border-t border-gray-100">
+                              <td className="px-3 py-2">
+                                {it.product_code ? `${it.product_code} — ` : ''}
+                                {it.product_name || it.product}
+                              </td>
+                              <td className="px-3 py-2">{Number(it.quantity_received)} {baseUnit}</td>
+                              <td className="px-3 py-2">{Q(it.unit_cost)}</td>
+                              <td className="px-3 py-2 text-right">
+                                {Q(it.subtotal ?? (Number(it.quantity_received || 0) * Number(it.unit_cost || 0)))}
+                              </td>
+                            </tr>
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>
