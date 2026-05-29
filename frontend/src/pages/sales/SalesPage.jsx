@@ -104,6 +104,10 @@ export default function SalesPage() {
       setError('Agregue al menos una línea con producto, cantidad y precio.');
       return;
     }
+    if (orderDiscount > itemsSubtotal) {
+      setError(`El descuento del pedido (${Q(orderDiscount)}) no puede ser mayor al subtotal de líneas (${Q(itemsSubtotal)}).`);
+      return;
+    }
     setSaving(true);
     try {
       const payload = {
@@ -198,8 +202,13 @@ export default function SalesPage() {
               <option value="">— Sin ruta —</option>
               {routes.rows.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
             </Select>
-            <Input label="Descuento General" type="number" value={orderForm.discount}
-              onChange={(e) => setOrderForm({ ...orderForm, discount: e.target.value })} min="0" step="0.01" />
+            <div>
+              <Input label="Desc. pedido (Q)" type="number" value={orderForm.discount}
+                onChange={(e) => setOrderForm({ ...orderForm, discount: e.target.value })} min="0" step="0.01" />
+              <p className="text-[11px] text-gray-400 mt-1">
+                Monto fijo en quetzales que se resta al total del pedido (descuento global).
+              </p>
+            </div>
           </div>
           <Input label="Notas" value={orderForm.notes}
             onChange={(e) => setOrderForm({ ...orderForm, notes: e.target.value })} />
@@ -222,13 +231,16 @@ export default function SalesPage() {
                   <th className="text-left px-3 py-2 text-xs font-semibold text-gray-500">Unidad</th>
                   <th className="text-left px-3 py-2 text-xs font-semibold text-gray-500">Cantidad</th>
                   <th className="text-left px-3 py-2 text-xs font-semibold text-gray-500">Precio Unit.</th>
-                  <th className="text-left px-3 py-2 text-xs font-semibold text-gray-500">Desc %</th>
+                  <th className="text-left px-3 py-2 text-xs font-semibold text-gray-500" title="Descuento porcentual aplicado SOLO a esta línea (sobre Cantidad × Precio).">Desc. línea %</th>
+                  <th className="text-right px-3 py-2 text-xs font-semibold text-gray-500">Subtotal</th>
                   <th className="w-10"></th>
                 </tr>
               </thead>
               <tbody>
-                {orderItems.map((item, i) => (
-                  <tr key={i} className="border-t border-gray-100">
+                {orderItems.map((item, i) => {
+                  const product = productById[item.product];
+                  return (
+                  <tr key={i} className="border-t border-gray-100 align-top">
                     <td className="px-3 py-2">
                       <select className="w-full px-2 py-1.5 border border-gray-200 rounded-lg text-sm focus:outline-none focus:border-yolk"
                         value={item.product} onChange={(e) => updateItem(i, 'product', e.target.value)}>
@@ -237,6 +249,11 @@ export default function SalesPage() {
                           <option key={p.id} value={p.id}>{p.code} — {p.name}</option>
                         ))}
                       </select>
+                      {product && (
+                        <p className="text-[11px] text-gray-400 mt-1">
+                          {product.unit_kind} · base: {product.unit_base_name}
+                        </p>
+                      )}
                     </td>
                     <td className="px-3 py-2">
                       <select className="w-full px-2 py-1.5 border border-gray-200 rounded-lg text-sm focus:outline-none focus:border-yolk disabled:bg-gray-50 disabled:text-gray-400"
@@ -260,6 +277,9 @@ export default function SalesPage() {
                       <input type="number" min="0" max="100" className="w-full px-2 py-1.5 border border-gray-200 rounded-lg text-sm focus:outline-none focus:border-yolk"
                         value={item.discount_pct} onChange={(e) => updateItem(i, 'discount_pct', e.target.value)} placeholder="0" />
                     </td>
+                    <td className="px-3 py-2 text-right text-sm font-medium text-charcoal">
+                      {Q(lineSubtotal(item))}
+                    </td>
                     <td className="px-3 py-2">
                       <button onClick={() => removeItem(i)} className="text-red-400 hover:text-red-600 p-1"
                         disabled={orderItems.length === 1}>
@@ -269,7 +289,8 @@ export default function SalesPage() {
                       </button>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -281,7 +302,7 @@ export default function SalesPage() {
                 <span>{Q(itemsSubtotal)}</span>
               </div>
               <div className="flex justify-between text-gray-500">
-                <span>Descuento pedido</span>
+                <span>Desc. pedido</span>
                 <span>- {Q(orderDiscount)}</span>
               </div>
               <div className="flex justify-between font-semibold text-charcoal border-t border-gray-200 pt-1">
@@ -339,7 +360,7 @@ export default function SalesPage() {
                 <div className="px-3 py-2 bg-eggshell border-t border-gray-100 text-sm text-right space-y-0.5">
                   <div className="text-gray-500">Subtotal: {Q(detailOrder.subtotal)}</div>
                   {Number(detailOrder.discount || 0) > 0 && (
-                    <div className="text-gray-500">Descuento: - {Q(detailOrder.discount)}</div>
+                    <div className="text-gray-500">Desc. pedido: - {Q(detailOrder.discount)}</div>
                   )}
                   <div className="font-semibold text-charcoal">Total: {Q(detailOrder.total)}</div>
                 </div>
