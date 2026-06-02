@@ -65,3 +65,7 @@ export const invoicesAPI = {
 
 // ---------- Delivery Routes ----------
 export const deliveryRoutesAPI = buildCrud('/delivery/routes/');
+
+// ---------- Users & Roles ----------
+export const usersAPI = buildCrud('/auth/users/');
+export const rolesAPI = buildCrud('/auth/roles/');

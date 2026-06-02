@@ -64,6 +64,113 @@ export const UNIT_KIND_PRESETS = {
 export const UNIT_CODES = ['UNIDAD', 'CARTON', 'CAJA'];
 
 /**
+ * Catálogo curado de nombres de presentación por tipo de producto. Se usa
+ * para poblar dropdowns en el formulario de productos para que el usuario no
+ * tipee nombres libres (evita typos como "carton" vs "Cartón" vs "Cartones").
+ *
+ * El valor "__OTRO__" es un sentinel para mostrar un input de texto libre
+ * cuando el usuario realmente necesita un nombre que no está en la lista.
+ */
+export const UNIT_NAME_OPTIONS = {
+  EGGS: ['Unidad', 'Media docena', 'Docena', 'Cartón', 'Bandeja', 'Maple', 'Caja'],
+  WEIGHT: ['Gramo', 'Kilogramo', 'Libra', 'Bolsa', 'Saco', 'Quintal', 'Tonelada'],
+  VOLUME: ['Mililitro', 'Litro', 'Galón', 'Tambo', 'Barril', 'Botella'],
+  PIECE: ['Pieza', 'Unidad', 'Pack', 'Docena', 'Caja'],
+  OTHER: ['Unidad', 'Pack', 'Bolsa', 'Caja', 'Saco', 'Bulto', 'Lote'],
+};
+
+export const OTHER_NAME_SENTINEL = '__OTRO__';
+
+/**
+ * Factores sugeridos cuando el usuario elige un nombre de presentación. La
+ * clave externa es el unit_kind; la clave interna, el nombre de la unidad.
+ *
+ * - `secondary[name]`: cuántas unidades base caben en 1 unidad secundaria
+ *   (ej. EGGS · Cartón → 30 unidades, WEIGHT · Saco → 50 kilogramos)
+ * - `tertiary[name]`: cuántas unidades secundarias caben en 1 unidad terciaria
+ *   (ej. EGGS · Caja → 12 cartones)
+ *
+ * Si el nombre no figura, el factor queda sin cambios y el usuario lo edita
+ * manualmente.
+ */
+export const UNIT_FACTOR_SUGGESTIONS = {
+  EGGS: {
+    secondary: {
+      'Media docena': 6,
+      'Docena': 12,
+      'Cartón': 30,
+      'Bandeja': 30,
+      'Maple': 30,
+      'Caja': 360,
+    },
+    tertiary: {
+      'Caja': 12,
+      'Bandeja': 1,
+      'Maple': 1,
+    },
+  },
+  WEIGHT: {
+    secondary: {
+      'Kilogramo': 1000,
+      'Libra': 454,
+      'Bolsa': 25,
+      'Saco': 50,
+      'Quintal': 100,
+      'Tonelada': 1000,
+    },
+    tertiary: {
+      'Saco': 2,
+      'Quintal': 4,
+      'Tonelada': 20,
+    },
+  },
+  VOLUME: {
+    secondary: {
+      'Litro': 1000,
+      'Galón': 3785,
+      'Tambo': 200,
+      'Barril': 159,
+      'Botella': 750,
+    },
+    tertiary: {
+      'Tambo': 4,
+      'Barril': 3,
+    },
+  },
+  PIECE: {
+    secondary: {
+      'Pack': 6,
+      'Docena': 12,
+      'Caja': 24,
+    },
+    tertiary: {
+      'Caja': 4,
+    },
+  },
+  OTHER: { secondary: {}, tertiary: {} },
+};
+
+export function suggestSecondaryFactor(unitKind, name) {
+  return UNIT_FACTOR_SUGGESTIONS[unitKind]?.secondary?.[name] ?? null;
+}
+
+export function suggestTertiaryFactor(unitKind, name) {
+  return UNIT_FACTOR_SUGGESTIONS[unitKind]?.tertiary?.[name] ?? null;
+}
+
+/**
+ * Devuelve la lista de opciones de nombre para un unit_kind dado, garantizando
+ * que el nombre actual esté incluido (aunque venga de un producto viejo con
+ * un nombre fuera del catálogo curado).
+ */
+export function getUnitNameOptions(unitKind, currentValue) {
+  const base = UNIT_NAME_OPTIONS[unitKind] || UNIT_NAME_OPTIONS.OTHER;
+  if (!currentValue) return base;
+  if (base.includes(currentValue)) return base;
+  return [currentValue, ...base];
+}
+
+/**
  * Returns the product-specific label for a unit code, or the raw code if no
  * product is provided.
  */

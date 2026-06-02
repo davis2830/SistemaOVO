@@ -7,7 +7,7 @@ import StatusBadge from '../../components/common/StatusBadge';
 import { Input, Select, Alert } from '../../components/common/FormField';
 import useCrud from '../../hooks/useCrud';
 import { salesOrdersAPI, clientsAPI, warehousesAPI, productsAPI, deliveryRoutesAPI } from '../../api/endpoints';
-import { getEnabledUnits, getUnitLabel, DEFAULT_UNIT } from '../../utils/productUnits';
+import { getEnabledUnits, getUnitLabel, getUnitsSummary, DEFAULT_UNIT, UNIT_KIND_PRESETS } from '../../utils/productUnits';
 
 const COLUMNS = [
   { field: 'order_number', headerName: '# Pedido', width: 140 },
@@ -78,7 +78,7 @@ export default function SalesPage() {
       const stillValid = enabled.some((u) => u.code === currentUnit);
       items[i].display_unit = stillValid ? currentUnit : DEFAULT_UNIT;
       if (next && !items[i].unit_price && Number(next.precio_venta_sugerido) > 0) {
-        items[i].unit_price = String(next.precio_venta_sugerido);
+        items[i].unit_price = Number(next.precio_venta_sugerido).toFixed(2);
       }
     }
     setOrderItems(items);
@@ -174,7 +174,7 @@ export default function SalesPage() {
         onView={viewOrder} actions={orderActions} />
 
       <FormModal open={orderModal} onClose={() => setOrderModal(false)} onSubmit={submitOrder}
-        title="Nuevo Pedido de Venta" loading={saving} maxWidth="lg">
+        title="Nuevo Pedido de Venta" loading={saving} maxWidth="xl">
         <div className="space-y-4">
           {error && <Alert>{error}</Alert>}
           <div className="grid grid-cols-2 gap-4">
@@ -242,9 +242,15 @@ export default function SalesPage() {
               <tbody>
                 {orderItems.map((item, i) => {
                   const product = productById[item.product];
+                  const enabledUnits = getEnabledUnits(product);
+                  const selectedUnit = enabledUnits.find((u) => u.code === item.display_unit);
+                  const baseFactor = selectedUnit?.factor || 1;
+                  const conversionHint = product && item.display_unit !== DEFAULT_UNIT && selectedUnit
+                    ? `1 ${selectedUnit.label} = ${baseFactor} ${product.unit_base_name || 'Unidad'}`
+                    : null;
                   return (
                   <tr key={i} className="border-t border-gray-100 align-top">
-                    <td className="px-3 py-2">
+                    <td className="px-3 py-2 min-w-[220px]">
                       <select className="w-full px-2 py-1.5 border border-gray-200 rounded-lg text-sm focus:outline-none focus:border-yolk"
                         value={item.product} onChange={(e) => updateItem(i, 'product', e.target.value)}>
                         <option value="">— Producto —</option>
@@ -253,20 +259,23 @@ export default function SalesPage() {
                         ))}
                       </select>
                       {product && (
-                        <p className="text-[11px] text-gray-400 mt-1">
-                          {product.unit_kind} · base: {product.unit_base_name}
+                        <p className="text-[11px] text-gray-400 mt-1 truncate" title={`${UNIT_KIND_PRESETS[product.unit_kind]?.label || product.unit_kind} · ${getUnitsSummary(product) || 'sin sub-presentaciones'}`}>
+                          {UNIT_KIND_PRESETS[product.unit_kind]?.label || product.unit_kind} · {getUnitsSummary(product) || `1 ${product.unit_base_name || 'Unidad'}`}
                         </p>
                       )}
                     </td>
-                    <td className="px-3 py-2">
+                    <td className="px-3 py-2 min-w-[120px]">
                       <select className="w-full px-2 py-1.5 border border-gray-200 rounded-lg text-sm focus:outline-none focus:border-yolk disabled:bg-gray-50 disabled:text-gray-400"
                         value={item.display_unit} onChange={(e) => updateItem(i, 'display_unit', e.target.value)}
                         disabled={!item.product}>
-                        {(getEnabledUnits(productById[item.product]).length
-                          ? getEnabledUnits(productById[item.product])
+                        {(enabledUnits.length
+                          ? enabledUnits
                           : [{ code: DEFAULT_UNIT, label: 'Unidad' }]
                         ).map((u) => <option key={u.code} value={u.code}>{u.label}</option>)}
                       </select>
+                      {conversionHint && (
+                        <p className="text-[11px] text-gray-400 mt-1">{conversionHint}</p>
+                      )}
                     </td>
                     <td className="px-3 py-2">
                       <input type="number" min="1" className="w-full px-2 py-1.5 border border-gray-200 rounded-lg text-sm focus:outline-none focus:border-yolk"

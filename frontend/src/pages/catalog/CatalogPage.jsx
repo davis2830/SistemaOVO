@@ -5,9 +5,15 @@ import DataTable from '../../components/common/DataTable';
 import FormModal from '../../components/common/FormModal';
 import ConfirmDialog from '../../components/common/ConfirmDialog';
 import { Input, Select, Textarea, Tabs } from '../../components/common/FormField';
+import UnitNameSelect from '../../components/common/UnitNameSelect';
 import useCrud from '../../hooks/useCrud';
 import { productsAPI, categoriesAPI } from '../../api/endpoints';
-import { UNIT_KIND_PRESETS, getUnitsSummary } from '../../utils/productUnits';
+import {
+  UNIT_KIND_PRESETS,
+  getUnitsSummary,
+  suggestSecondaryFactor,
+  suggestTertiaryFactor,
+} from '../../utils/productUnits';
 
 const CAT_COLUMNS = [
   { field: 'name', headerName: 'Nombre' },
@@ -255,16 +261,25 @@ export default function CatalogPage() {
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <Input
-                  label="Unidad base (obligatoria)" required value={prodForm.unit_base_name}
-                  onChange={(e) => setProdForm({ ...prodForm, unit_base_name: e.target.value })}
-                  placeholder="Unidad / Kg / Litro"
+                <UnitNameSelect
+                  label="Unidad base (obligatoria)" required
+                  unitKind={prodForm.unit_kind}
+                  value={prodForm.unit_base_name}
+                  onChange={(v) => setProdForm({ ...prodForm, unit_base_name: v })}
                 />
                 <div>
-                  <Input
-                    label={`Presentación secundaria`} value={prodForm.unit_secondary_name}
-                    onChange={(e) => setProdForm({ ...prodForm, unit_secondary_name: e.target.value })}
-                    placeholder="Cartón / Bolsa / Galón"
+                  <UnitNameSelect
+                    label="Presentación secundaria"
+                    unitKind={prodForm.unit_kind}
+                    value={prodForm.unit_secondary_name}
+                    onChange={(v) => {
+                      const suggested = suggestSecondaryFactor(prodForm.unit_kind, v);
+                      setProdForm({
+                        ...prodForm,
+                        unit_secondary_name: v,
+                        ...(suggested ? { units_per_carton: suggested } : {}),
+                      });
+                    }}
                     disabled={!prodForm.enable_secondary_unit}
                   />
                   <label className="flex items-center gap-2 text-xs text-gray-600 mt-1">
@@ -277,10 +292,18 @@ export default function CatalogPage() {
                   </label>
                 </div>
                 <div>
-                  <Input
-                    label="Presentación terciaria" value={prodForm.unit_tertiary_name}
-                    onChange={(e) => setProdForm({ ...prodForm, unit_tertiary_name: e.target.value })}
-                    placeholder="Caja / Saco / Tambo"
+                  <UnitNameSelect
+                    label="Presentación terciaria"
+                    unitKind={prodForm.unit_kind}
+                    value={prodForm.unit_tertiary_name}
+                    onChange={(v) => {
+                      const suggested = suggestTertiaryFactor(prodForm.unit_kind, v);
+                      setProdForm({
+                        ...prodForm,
+                        unit_tertiary_name: v,
+                        ...(suggested ? { cartons_per_box: suggested } : {}),
+                      });
+                    }}
                     disabled={!prodForm.enable_tertiary_unit}
                   />
                   <label className="flex items-center gap-2 text-xs text-gray-600 mt-1">
