@@ -121,7 +121,7 @@ SIMPLE_JWT = {
 # ---------- DRF ----------
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": (
-        "rest_framework_simplejwt.authentication.JWTAuthentication",
+        "apps.users.authentication.StrictJWTAuthentication",
     ),
     "DEFAULT_PERMISSION_CLASSES": (
         "rest_framework.permissions.IsAuthenticated",
@@ -137,6 +137,15 @@ REST_FRAMEWORK = {
         "rest_framework.renderers.JSONRenderer",
     ),
     "EXCEPTION_HANDLER": "apps.core.exceptions.custom_exception_handler",
+    "DEFAULT_THROTTLE_CLASSES": (
+        "rest_framework.throttling.ScopedRateThrottle",
+    ),
+    "DEFAULT_THROTTLE_RATES": {
+        # Anti-bruteforce: 10 intentos/minuto y 50/hora por IP en login.
+        "login": "10/min",
+        # Cambio de password — protege contra abuso por token robado.
+        "password_change": "5/min",
+    },
 }
 
 # ---------- CORS ----------

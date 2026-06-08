@@ -94,6 +94,14 @@ class User(AbstractBaseUser, PermissionsMixin):
     failed_attempts = models.SmallIntegerField(default=0)
     locked_until = models.DateTimeField(null=True, blank=True)
     must_change_pwd = models.BooleanField(default=True, help_text="Force password change on first login.")
+    password_changed_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text=(
+            "Timestamp del último cambio de contraseña. "
+            "Los tokens JWT emitidos antes de este momento se rechazan."
+        ),
+    )
 
     objects = UserManager()
 
