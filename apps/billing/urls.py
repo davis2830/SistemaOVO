@@ -8,6 +8,7 @@ app_name = "billing"
 
 router = DefaultRouter()
 router.register(r"invoices", views.InvoiceViewSet, basename="invoice")
+router.register(r"billing-profiles", views.BillingProfileViewSet, basename="billing-profile")
 
 urlpatterns = [
     path("", include(router.urls)),

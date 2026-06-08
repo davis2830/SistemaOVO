@@ -3,12 +3,30 @@ from xml.etree.ElementTree import Element, SubElement, tostring
 
 from django.utils import timezone
 
+from apps.core.exceptions import BusinessLogicError
+
+
+def _require_active_billing_profile():
+    """Return the active BillingProfile or raise a friendly error."""
+    from .models import BillingProfile
+
+    profile = BillingProfile.get_active()
+    if profile is None:
+        raise BusinessLogicError(
+            "No hay un perfil de facturación (BillingProfile) activo. "
+            "Configure uno en /admin/billing/billingprofile/ o vía la API "
+            "antes de emitir facturas FEL."
+        )
+    return profile
+
 
 def build_invoice_xml(invoice) -> str:
     """
     Build the FEL-compatible XML for an invoice.
     Based on SAT Guatemala FEL schema.
     """
+    profile = _require_active_billing_profile()
+
     root = Element("GTDocumento")
     root.set("xmlns", "http://www.sat.gob.gt/dte/fel/ComprobantesElectronicos/0.2.0")
     root.set("Version", "0.1")
@@ -24,21 +42,21 @@ def build_invoice_xml(invoice) -> str:
     datos_generales.set("FechaHoraEmision", timezone.now().strftime("%Y-%m-%dT%H:%M:%S-06:00"))
     datos_generales.set("Tipo", invoice.document_type)
 
-    # Emitter (company) — placeholder for configuration
+    # Emitter (company) — leído de BillingProfile activo
     emisor = SubElement(datos_emision, "Emisor")
-    emisor.set("AfiliacionIVA", "GEN")
-    emisor.set("CodigoEstablecimiento", "1")
-    emisor.set("CorreoEmisor", "")
-    emisor.set("NITEmisor", "CONFIGURAR")
-    emisor.set("NombreComercial", "SistemaOVO")
-    emisor.set("NombreEmisor", "CONFIGURAR")
+    emisor.set("AfiliacionIVA", profile.affiliation_iva)
+    emisor.set("CodigoEstablecimiento", profile.establishment_code)
+    emisor.set("CorreoEmisor", profile.contact_email)
+    emisor.set("NITEmisor", profile.nit)
+    emisor.set("NombreComercial", profile.commercial_name)
+    emisor.set("NombreEmisor", profile.legal_name)
 
     direccion_emisor = SubElement(emisor, "DireccionEmisor")
-    SubElement(direccion_emisor, "Direccion").text = "CONFIGURAR"
-    SubElement(direccion_emisor, "CodigoPostal").text = "01001"
-    SubElement(direccion_emisor, "Municipio").text = "GUATEMALA"
-    SubElement(direccion_emisor, "Departamento").text = "GUATEMALA"
-    SubElement(direccion_emisor, "Pais").text = "GT"
+    SubElement(direccion_emisor, "Direccion").text = profile.address
+    SubElement(direccion_emisor, "CodigoPostal").text = profile.postal_code
+    SubElement(direccion_emisor, "Municipio").text = profile.municipio
+    SubElement(direccion_emisor, "Departamento").text = profile.departamento
+    SubElement(direccion_emisor, "Pais").text = profile.country
 
     # Receiver (client)
     receptor = SubElement(datos_emision, "Receptor")

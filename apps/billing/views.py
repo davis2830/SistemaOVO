@@ -5,15 +5,42 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from apps.sales.models import SalesOrder
-from apps.users.permissions import ModulePermission
+from apps.users.permissions import IsAdmin, ModulePermission
 
-from .models import Invoice
+from .models import BillingProfile, Invoice
 from .serializers import (
+    BillingProfileSerializer,
     CancelInvoiceSerializer,
     CreateInvoiceSerializer,
     InvoiceSerializer,
 )
 from .services import cancel_invoice, certify_invoice, create_invoice_from_order
+
+
+class BillingProfileViewSet(viewsets.ModelViewSet):
+    """CRUD del perfil de facturación SAT/FEL (único admin)."""
+
+    queryset = BillingProfile.objects.all()
+    serializer_class = BillingProfileSerializer
+    permission_classes = (IsAuthenticated, IsAdmin)
+    ordering_fields = ("is_active", "legal_name", "created_at")
+
+    @action(detail=False, methods=["get"], url_path="active")
+    def active(self, request):
+        """GET /api/v1/billing/billing-profiles/active/ — perfil activo o 404."""
+        profile = BillingProfile.get_active()
+        if profile is None:
+            return Response(
+                {
+                    "success": False,
+                    "error": {
+                        "code": "NO_ACTIVE_PROFILE",
+                        "message": "No hay un perfil de facturación activo.",
+                    },
+                },
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        return Response({"success": True, "data": BillingProfileSerializer(profile).data})
 
 
 class InvoiceViewSet(viewsets.ModelViewSet):
