@@ -11,6 +11,7 @@ import CreditsPage from './pages/credits/CreditsPage';
 import SalesPage from './pages/sales/SalesPage';
 import RoutesPage from './pages/routes/RoutesPage';
 import BillingPage from './pages/billing/BillingPage';
+import UsersPage from './pages/users/UsersPage';
 
 export default function App() {
   return (
@@ -32,6 +33,7 @@ export default function App() {
         <Route path="/sales" element={<SalesPage />} />
         <Route path="/routes" element={<RoutesPage />} />
         <Route path="/billing" element={<BillingPage />} />
+        <Route path="/users" element={<UsersPage />} />
       </Route>
     </Routes>
   );

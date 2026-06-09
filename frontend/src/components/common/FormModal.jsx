@@ -20,7 +20,14 @@ export default function FormModal({
 
   if (!open) return null;
 
-  const widthClass = maxWidth === 'lg' ? 'max-w-3xl' : maxWidth === 'md' ? 'max-w-2xl' : 'max-w-lg';
+  const widthClass =
+    maxWidth === 'xl'
+      ? 'max-w-5xl'
+      : maxWidth === 'lg'
+      ? 'max-w-3xl'
+      : maxWidth === 'md'
+      ? 'max-w-2xl'
+      : 'max-w-lg';
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
