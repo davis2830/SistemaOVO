@@ -1,6 +1,23 @@
 from django.contrib import admin
 
-from .models import Invoice, InvoiceItem
+from .models import BillingProfile, Invoice, InvoiceItem
+
+
+@admin.register(BillingProfile)
+class BillingProfileAdmin(admin.ModelAdmin):
+    list_display = (
+        "commercial_name", "legal_name", "nit",
+        "affiliation_iva", "fel_provider", "is_active",
+    )
+    list_filter = ("is_active", "affiliation_iva", "fel_provider")
+    search_fields = ("commercial_name", "legal_name", "nit")
+    fieldsets = (
+        ("SAT", {"fields": ("nit", "legal_name", "commercial_name", "affiliation_iva", "establishment_code")}),
+        ("Dirección", {"fields": ("address", "postal_code", "municipio", "departamento", "country")}),
+        ("Contacto", {"fields": ("contact_email", "contact_phone")}),
+        ("Certificador FEL", {"fields": ("fel_provider", "fel_provider_config")}),
+        ("Estado", {"fields": ("is_active",)}),
+    )
 
 
 class InvoiceItemInline(admin.TabularInline):

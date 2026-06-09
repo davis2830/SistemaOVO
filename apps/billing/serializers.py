@@ -1,7 +1,47 @@
 """Serializers for billing."""
 from rest_framework import serializers
 
-from .models import Invoice, InvoiceItem
+from .models import BillingProfile, Invoice, InvoiceItem
+
+
+class BillingProfileSerializer(serializers.ModelSerializer):
+    """Serializer del emisor SAT/FEL.
+
+    Solo puede existir UN perfil con ``is_active=True`` (constraint a
+    nivel DB).  Si marcás otro como activo, primero hay que desactivar
+    el actual o vas a recibir un 400.
+    """
+
+    affiliation_iva_display = serializers.CharField(
+        source="get_affiliation_iva_display", read_only=True,
+    )
+    fel_provider_display = serializers.CharField(
+        source="get_fel_provider_display", read_only=True,
+    )
+
+    class Meta:
+        model = BillingProfile
+        fields = (
+            "id",
+            "nit", "legal_name", "commercial_name",
+            "affiliation_iva", "affiliation_iva_display",
+            "establishment_code",
+            "address", "postal_code", "municipio", "departamento", "country",
+            "contact_email", "contact_phone",
+            "fel_provider", "fel_provider_display", "fel_provider_config",
+            "is_active",
+            "created_at", "updated_at",
+        )
+        read_only_fields = (
+            "id", "created_at", "updated_at",
+            "affiliation_iva_display", "fel_provider_display",
+        )
+
+    def validate_nit(self, value):
+        cleaned = value.replace("-", "").replace(" ", "").upper()
+        if not cleaned:
+            raise serializers.ValidationError("NIT requerido.")
+        return cleaned
 
 
 class InvoiceItemSerializer(serializers.ModelSerializer):
