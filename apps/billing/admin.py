@@ -37,6 +37,6 @@ class InvoiceAdmin(admin.ModelAdmin):
     inlines = [InvoiceItemInline]
     readonly_fields = (
         "invoice_number", "subtotal", "total",
-        "fel_uuid", "fel_series", "fel_number",
+        "fel_uuid", "fel_series", "fel_number", "fel_gateway_invoice_id",
         "fel_certification_date", "fel_xml",
     )
