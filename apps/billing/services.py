@@ -9,6 +9,10 @@ from apps.core.exceptions import BusinessLogicError
 from apps.sales.models import SalesOrder
 
 from .fel_providers.base import FELProvider
+from .fel_providers.felgateway_provider import (
+    FelGatewayConfigError,
+    FelGatewayProvider,
+)
 from .fel_providers.mock_provider import MockFELProvider
 from .xml_builder import build_invoice_xml
 
@@ -27,15 +31,37 @@ def _get_fel_provider() -> FELProvider:
     Return the configured FEL provider.
 
     Reads ``BillingProfile.get_active().fel_provider`` to dispatch to the
-    correct backend.  Falls back to ``MockFELProvider`` if no profile is
+    correct backend. Falls back to ``MockFELProvider`` if no profile is
     configured (development convenience — production code paths still
     raise via ``xml_builder`` if the profile is missing).
+
+    Known providers:
+
+    * ``mock`` → ``MockFELProvider`` (default for dev)
+    * ``felgateway`` → ``FelGatewayProvider`` (microservicio que abstrae
+      FELplex / INFILE / Digifact)
+    * ``infile`` / ``g4s`` / ``megaprint`` / ``felplex`` → TODO
+      (caen al mock por ahora para no romper el flujo)
     """
     from .models import BillingProfile
 
     profile = BillingProfile.get_active()
-    if profile is None or profile.fel_provider == "mock":
+    if profile is None:
         return MockFELProvider()
+
+    if profile.fel_provider == "felgateway":
+        try:
+            return FelGatewayProvider(profile.fel_provider_config or {})
+        except FelGatewayConfigError:
+            logger.exception(
+                "FelGatewayProvider mal configurado en BillingProfile %s; "
+                "no se puede certificar.", profile.pk,
+            )
+            raise
+
+    if profile.fel_provider == "mock":
+        return MockFELProvider()
+
     # TODO: instanciar el provider real cuando se integre Infile/G4S/etc.
     # Por ahora dispatch al mock para no romper el flujo durante desarrollo.
     return MockFELProvider()
@@ -153,7 +179,7 @@ def certify_invoice(invoice, user=None):
 
     # === FASE 2: llamar al certificador (sin lock — I/O lenta) ===
     provider = _get_fel_provider()
-    result = provider.certify(xml)
+    result = provider.certify(invoice=locked, xml=xml)
 
     # === FASE 3: aplicar resultado bajo lock ===
     with transaction.atomic():
@@ -175,6 +201,7 @@ def certify_invoice(invoice, user=None):
             locked.fel_number = result.number
             locked.fel_xml = result.signed_xml
             locked.fel_provider = provider.provider_name
+            locked.fel_gateway_invoice_id = result.provider_invoice_id
             locked.fel_certification_date = timezone.now()
             locked.fel_error_message = ""
 
@@ -206,7 +233,8 @@ def certify_invoice(invoice, user=None):
         locked.updated_by = user
         locked.save(update_fields=[
             "status", "fel_uuid", "fel_series", "fel_number", "fel_xml",
-            "fel_provider", "fel_certification_date", "fel_error_message",
+            "fel_provider", "fel_gateway_invoice_id",
+            "fel_certification_date", "fel_error_message",
             "updated_by", "updated_at",
         ])
         return locked
@@ -226,7 +254,7 @@ def cancel_invoice(invoice, reason, user=None):
     locked = Invoice.objects.select_for_update().get(pk=invoice.pk)
     provider = _get_fel_provider()
 
-    result = provider.cancel(locked.fel_uuid, reason)
+    result = provider.cancel(invoice=locked, reason=reason)
 
     if result.success:
         locked.status = "CANCELLED"

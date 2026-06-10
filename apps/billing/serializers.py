@@ -74,7 +74,7 @@ class InvoiceSerializer(serializers.ModelSerializer):
             "status", "status_display", "invoice_date",
             "subtotal", "discount", "total",
             "fel_uuid", "fel_series", "fel_number",
-            "fel_certification_date", "fel_provider",
+            "fel_certification_date", "fel_provider", "fel_gateway_invoice_id",
             "fel_error_message",
             "cancel_reason", "cancel_date", "cancel_fel_uuid",
             "items",
@@ -83,7 +83,7 @@ class InvoiceSerializer(serializers.ModelSerializer):
         read_only_fields = (
             "id", "invoice_number", "status", "subtotal", "discount", "total",
             "fel_uuid", "fel_series", "fel_number", "fel_certification_date",
-            "fel_provider", "fel_error_message",
+            "fel_provider", "fel_gateway_invoice_id", "fel_error_message",
             "cancel_reason", "cancel_date", "cancel_fel_uuid",
             "created_at", "updated_at",
         )

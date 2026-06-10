@@ -12,7 +12,7 @@ class MockFELProvider(FELProvider):
     def provider_name(self) -> str:
         return "MOCK"
 
-    def certify(self, xml: str) -> FELCertificationResult:
+    def certify(self, *, invoice, xml: str = "") -> FELCertificationResult:
         return FELCertificationResult(
             success=True,
             uuid=str(uuid.uuid4()).upper(),
@@ -21,11 +21,11 @@ class MockFELProvider(FELProvider):
             signed_xml=xml,
         )
 
-    def cancel(self, fel_uuid: str, reason: str) -> FELCancellationResult:
+    def cancel(self, *, invoice, reason: str) -> FELCancellationResult:
         return FELCancellationResult(
             success=True,
             cancel_uuid=str(uuid.uuid4()).upper(),
         )
 
-    def check_status(self, fel_uuid: str) -> dict:
-        return {"status": "CERTIFIED", "uuid": fel_uuid}
+    def check_status(self, *, invoice) -> dict:
+        return {"status": "CERTIFIED", "uuid": invoice.fel_uuid}

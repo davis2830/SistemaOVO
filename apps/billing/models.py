@@ -25,6 +25,7 @@ class BillingProfile(models.Model):
 
     FEL_PROVIDERS = [
         ("mock", "Mock (desarrollo)"),
+        ("felgateway", "FEL Gateway (microservicio)"),
         ("infile", "Infile"),
         ("g4s", "G4S"),
         ("megaprint", "MegaPrint"),
@@ -137,6 +138,12 @@ class Invoice(TimeStampedModel):
     fel_certification_date = models.DateTimeField(null=True, blank=True)
     fel_xml = models.TextField(blank=True, default="", help_text="XML firmado y certificado.")
     fel_provider = models.CharField(max_length=30, blank=True, default="", help_text="Certificador usado.")
+    fel_gateway_invoice_id = models.CharField(
+        max_length=64, blank=True, default="", db_index=True,
+        help_text="ID interno del fel-gateway (cuando fel_provider='felgateway'). "
+                  "Se usa para anulación porque el endpoint /v1/invoices/{id}/annul "
+                  "del gateway requiere su propio UUID, no el UUID de SAT.",
+    )
     fel_error_message = models.TextField(blank=True, default="")
 
     # Cancellation fields
